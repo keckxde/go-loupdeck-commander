@@ -1394,3 +1394,194 @@ func TestButtonRotatedSuppressesStaleNodeIDEcho(t *testing.T) {
 		t.Fatalf("expected external update 80 after matching echo cleared window, got %v", got)
 	}
 }
+
+// TestButtonIndependentBorderNodeID verifies that borderNodeid updates change
+// rendered border pixels and snapshot values without altering button Index/state.
+func TestButtonIndependentBorderNodeID(t *testing.T) {
+	data := map[string]any{
+		"params": map[string]any{
+			"color":        "#112233",
+			"borderWidth":  2,
+			"borderNodeid": "ns=2;s=Port.{key}.Link",
+			"borderColors": map[string]string{
+				"true":    "#22c55e",
+				"false":   "#ef4444",
+				"default": "#555555",
+			},
+		},
+		"states": map[string]any{
+			"off": map[string]any{},
+			"on":  map[string]any{},
+		},
+	}
+
+	btn := commander.NewButton("c-1", 90, 90, data, "1", nil, 0, 0, nil)
+	if got := config.ToString(btn.Params["borderNodeid"]); got != "ns=2;s=Port.1.Link" {
+		t.Fatalf("expected expanded borderNodeid ns=2;s=Port.1.Link, got %q", got)
+	}
+
+	drawAndPixel := func(px, py int) color.RGBA {
+		c := device.NewCanvas(90, 90)
+		btn.Draw(0, 0, c.GetContext2D())
+		return c.Img.RGBAAt(px, py)
+	}
+
+	// Default color before any borderNodeid update.
+	if got, want := drawAndPixel(0, 0), (color.RGBA{R: 0x55, G: 0x55, B: 0x55, A: 255}); got != want {
+		t.Fatalf("expected default border pixel %+v, got %+v", want, got)
+	}
+
+	// Independent borderNodeid update true -> green border, state remains "off" (index 0).
+	btn.ButtonStateChanged(0, "borderNodeid", "ns=2;s=Port.1.Link", true)
+	if btn.Index != 0 {
+		t.Fatalf("expected Index to remain 0 after borderNodeid update, got %d", btn.Index)
+	}
+	snap := btn.GetSnapshot()
+	if snap["currentState"] != "off" || snap["borderColor"] != "#22c55e" || snap["borderValue"] != "true" {
+		t.Fatalf("unexpected snapshot after borderNodeid=true: %+v", snap)
+	}
+	if got, want := drawAndPixel(0, 0), (color.RGBA{R: 0x22, G: 0xc5, B: 0x5e, A: 255}); got != want {
+		t.Fatalf("expected green border pixel %+v, got %+v", want, got)
+	}
+	// Interior pixel remains background color.
+	if got, want := drawAndPixel(2, 2), (color.RGBA{R: 0x11, G: 0x22, B: 0x33, A: 255}); got != want {
+		t.Fatalf("expected interior pixel %+v, got %+v", want, got)
+	}
+
+	// Bool-ish "0" matches "false" -> red border, state still unchanged.
+	btn.ButtonStateChanged(0, "borderNodeid", "ns=2;s=Port.1.Link", 0)
+	if btn.Index != 0 {
+		t.Fatalf("expected Index to remain 0 after borderNodeid=0, got %d", btn.Index)
+	}
+	if got, want := drawAndPixel(89, 89), (color.RGBA{R: 0xef, G: 0x44, B: 0x44, A: 255}); got != want {
+		t.Fatalf("expected red border pixel %+v, got %+v", want, got)
+	}
+
+	// Mismatched nodeid is ignored.
+	btn.ButtonStateChanged(0, "borderNodeid", "ns=2;s=Port.99.Link", true)
+	if got, want := drawAndPixel(0, 0), (color.RGBA{R: 0xef, G: 0x44, B: 0x44, A: 255}); got != want {
+		t.Fatalf("expected mismatched borderNodeid update to be ignored, got %+v", got)
+	}
+}
+
+// TestButtonIndependentIndicatorNodeID verifies that indicatorNodeid updates
+// render the corner LED dot and contrast ring without changing button Index/state.
+func TestButtonIndependentIndicatorNodeID(t *testing.T) {
+	data := map[string]any{
+		"params": map[string]any{
+			"color":             "#112233",
+			"borderWidth":       2,
+			"indicatorNodeid":   "ns=2;s=Port.{key}.Poe",
+			"indicatorPosition": "top-right",
+			"indicatorRadius":   7,
+			"indicatorColors": map[string]any{
+				"true":  "#ffaa00",
+				"false": "#444444",
+			},
+		},
+		"states": map[string]any{
+			"idle":   map[string]any{},
+			"active": map[string]any{},
+		},
+	}
+
+	btn := commander.NewButton("c-1", 90, 90, data, "1", nil, 0, 0, nil)
+	if got := config.ToString(btn.Params["indicatorNodeid"]); got != "ns=2;s=Port.1.Poe" {
+		t.Fatalf("expected expanded indicatorNodeid ns=2;s=Port.1.Poe, got %q", got)
+	}
+
+	bgCol := color.RGBA{R: 0x11, G: 0x22, B: 0x33, A: 255}
+	ringCol := color.RGBA{R: 0x11, G: 0x11, B: 0x11, A: 255}
+	onCol := color.RGBA{R: 0xff, G: 0xaa, B: 0x00, A: 255}
+	offCol := color.RGBA{R: 0x44, G: 0x44, B: 0x44, A: 255}
+
+	// Center for top-right on 90x90 with r=7, margin=6 -> (77, 13).
+	c0 := device.NewCanvas(90, 90)
+	btn.Draw(0, 0, c0.GetContext2D())
+	if got := c0.Img.RGBAAt(77, 13); got != bgCol {
+		t.Fatalf("expected no indicator before value update, got %+v", got)
+	}
+
+	btn.ButtonStateChanged(0, "indicatorNodeid", "ns=2;s=Port.1.Poe", true)
+	if btn.Index != 0 {
+		t.Fatalf("expected Index to remain 0 after indicatorNodeid=true, got %d", btn.Index)
+	}
+	snap := btn.GetSnapshot()
+	if snap["currentState"] != "active" || snap["indicatorColor"] != "#ffaa00" || snap["indicatorValue"] != "true" {
+		t.Fatalf("unexpected snapshot after indicatorNodeid=true: %+v", snap)
+	}
+
+	c1 := device.NewCanvas(90, 90)
+	btn.Draw(0, 0, c1.GetContext2D())
+	if got := c1.Img.RGBAAt(77, 13); got != onCol {
+		t.Fatalf("expected indicator center (77,13) == %+v, got %+v", onCol, got)
+	}
+	if got := c1.Img.RGBAAt(69, 13); got != ringCol {
+		t.Fatalf("expected indicator contrast ring (69,13) == %+v, got %+v", ringCol, got)
+	}
+
+	btn.ButtonStateChanged(0, "indicatorNodeid", "ns=2;s=Port.1.Poe", false)
+	if btn.Index != 0 {
+		t.Fatalf("expected Index to remain 0 after indicatorNodeid=false, got %d", btn.Index)
+	}
+	c2 := device.NewCanvas(90, 90)
+	btn.Draw(0, 0, c2.GetContext2D())
+	if got := c2.Img.RGBAAt(77, 13); got != offCol {
+		t.Fatalf("expected indicator center (77,13) == %+v after false, got %+v", offCol, got)
+	}
+}
+
+// TestOPCUASubscriptionsBorderAndIndicator verifies that collectProfileSubscriptions
+// registers borderNodeid and indicatorNodeid params and routes simulated updates.
+func TestOPCUASubscriptionsBorderAndIndicator(t *testing.T) {
+	opc := interfaces.NewOPCUAIf()
+	opc.SetDryRun(true)
+
+	prof := &config.Profile{
+		Parameters: map[string]any{
+			"endpointurl": "opc.tcp://127.0.0.1:4840",
+		},
+		Touch: config.TouchConfig{
+			Center: map[string]any{
+				"0": map[string]any{
+					"params": map[string]any{
+						"nodeid":          "ns=2;s=KVM.{key}.State",
+						"borderNodeid":    "ns=2;s=KVM.{key}.Border",
+						"indicatorNodeid": "ns=2;s=KVM.{key}.Indicator",
+					},
+					"states": map[string]any{
+						"0": map[string]any{},
+					},
+				},
+			},
+		},
+	}
+
+	opc.Init(prof.Parameters, prof)
+	snap := opc.GetSubscriptionsSnapshot()
+
+	found := map[string]string{}
+	for _, n := range snap.Nodes {
+		for _, m := range n.Mappings {
+			found[n.NodeID] = m.Attribute
+		}
+	}
+	if found["ns=2;s=KVM.0.Border"] != "borderNodeid" {
+		t.Fatalf("expected ns=2;s=KVM.0.Border mapped to borderNodeid, got %+v", found)
+	}
+	if found["ns=2;s=KVM.0.Indicator"] != "indicatorNodeid" {
+		t.Fatalf("expected ns=2;s=KVM.0.Indicator mapped to indicatorNodeid, got %+v", found)
+	}
+	if found["ns=2;s=KVM.0.State"] != "nodeid" {
+		t.Fatalf("expected ns=2;s=KVM.0.State mapped to nodeid, got %+v", found)
+	}
+
+	pushedBorder := opc.SimulateNodeValue("ns=2;s=KVM.0.Border", true)
+	if len(pushedBorder) != 1 || pushedBorder[0] != "center.0:borderNodeid" {
+		t.Fatalf("unexpected SimulateNodeValue targets for borderNodeid: %+v", pushedBorder)
+	}
+	pushedInd := opc.SimulateNodeValue("ns=2;s=KVM.0.Indicator", false)
+	if len(pushedInd) != 1 || pushedInd[0] != "center.0:indicatorNodeid" {
+		t.Fatalf("unexpected SimulateNodeValue targets for indicatorNodeid: %+v", pushedInd)
+	}
+}

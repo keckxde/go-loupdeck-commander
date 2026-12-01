@@ -47,9 +47,13 @@ type Button struct {
 	Index                int
 	IndexBeforePress     int
 	HoldTimer            *time.Timer
-	EnforcedIndex        int
-	EnforcedBlink        bool
-	Inversed             bool
+	EnforcedIndex          int
+	EnforcedBlink          bool
+	EnforcedBorderValue    string
+	HasBorderValue         bool
+	EnforcedIndicatorValue string
+	HasIndicatorValue      bool
+	Inversed               bool
 	Event                string
 	PressActive          bool
 	TimeStampPressed     int64
@@ -133,6 +137,12 @@ func NewButton(id string, width, height float64, data map[string]interface{}, ke
 			merged := b.getParamsLocked(nil)
 			b.Params["group"] = config.FormatTemplate(config.ToString(b.Params["group"]), merged)
 			b.Params["nodeid"] = config.FormatTemplate(config.ToString(b.Params["nodeid"]), merged)
+			if bn := config.ToString(b.Params["borderNodeid"]); bn != "" {
+				b.Params["borderNodeid"] = config.FormatTemplate(bn, merged)
+			}
+			if in := config.ToString(b.Params["indicatorNodeid"]); in != "" {
+				b.Params["indicatorNodeid"] = config.FormatTemplate(in, merged)
+			}
 		}
 
 		if rawStates, ok := data["states"].(map[string]interface{}); ok && rawStates != nil {
@@ -178,6 +188,14 @@ func NewButton(id string, width, height float64, data map[string]interface{}, ke
 		if v, ok := data["group"]; ok && v != nil {
 			b.Params["group"] = config.FormatTemplate(config.ToString(v), b.getParamsLocked(nil))
 		}
+	}
+
+	merged := b.getParamsLocked(nil)
+	if bn := config.ToString(b.Params["borderNodeid"]); bn != "" {
+		b.Params["borderNodeid"] = config.FormatTemplate(bn, merged)
+	}
+	if in := config.ToString(b.Params["indicatorNodeid"]); in != "" {
+		b.Params["indicatorNodeid"] = config.FormatTemplate(in, merged)
 	}
 
 	return b
@@ -323,6 +341,11 @@ func (b *Button) GetSnapshot() map[string]interface{} {
 		formattedLevelText = config.FormatTemplate(rawLevelText, merged)
 	}
 	isBlink := isTruthyBlink(merged["blink"]) || b.EnforcedBlink
+	borderColor := resolveColorFromMap(merged["borderColors"], b.EnforcedBorderValue, b.HasBorderValue)
+	if borderColor == "" {
+		borderColor = strings.TrimSpace(config.ToString(merged["borderColor"]))
+	}
+	indicatorColor := resolveColorFromMap(merged["indicatorColors"], b.EnforcedIndicatorValue, b.HasIndicatorValue)
 	availCopy := make([]string, len(b.Keys))
 	copy(availCopy, b.Keys)
 
@@ -341,6 +364,10 @@ func (b *Button) GetSnapshot() map[string]interface{} {
 		"nodeid":          b.Params["nodeid"],
 		"color":           merged["color"],
 		"textColor":       merged["textColor"],
+		"borderColor":     borderColor,
+		"indicatorColor":  indicatorColor,
+		"borderValue":     b.EnforcedBorderValue,
+		"indicatorValue":  b.EnforcedIndicatorValue,
 		"text":            formattedText,
 		"rawText":         rawText,
 		"image":           config.ToString(merged["image"]),
@@ -353,6 +380,65 @@ func (b *Button) GetSnapshot() map[string]interface{} {
 		"minPressed":      b.Params["minPressed"],
 		"minPressedMode":  b.Params["minPressedMode"],
 	}
+}
+
+// resolveColorFromMap looks up a hex color string in rawMap (supporting
+// map[string]string and map[string]interface{}) for val when hasVal is true,
+// checking exact match, lowercase match, and bool-ish equivalents ("true"<->"1",
+// "false"<->"0"), and falling back to the "default" key if present.
+func resolveColorFromMap(rawMap interface{}, val string, hasVal bool) string {
+	if rawMap == nil {
+		return ""
+	}
+	lookup := func(key string) (string, bool) {
+		switch m := rawMap.(type) {
+		case map[string]string:
+			v, ok := m[key]
+			return strings.TrimSpace(v), ok
+		case map[string]interface{}:
+			v, ok := m[key]
+			if !ok || v == nil {
+				return "", false
+			}
+			return strings.TrimSpace(config.ToString(v)), true
+		default:
+			return "", false
+		}
+	}
+
+	if hasVal {
+		if c, ok := lookup(val); ok {
+			return c
+		}
+		lower := strings.ToLower(strings.TrimSpace(val))
+		if lower != val {
+			if c, ok := lookup(lower); ok {
+				return c
+			}
+		}
+		switch lower {
+		case "true":
+			if c, ok := lookup("1"); ok {
+				return c
+			}
+		case "1":
+			if c, ok := lookup("true"); ok {
+				return c
+			}
+		case "false":
+			if c, ok := lookup("0"); ok {
+				return c
+			}
+		case "0":
+			if c, ok := lookup("false"); ok {
+				return c
+			}
+		}
+	}
+	if c, ok := lookup("default"); ok {
+		return c
+	}
+	return ""
 }
 
 // isTruthyBlink interprets boolean, numeric, and string blink values.
@@ -529,6 +615,14 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 	curVal := config.ToFloatDefault(params["value"], 0)
 	minVal := config.ToFloatDefault(params["min"], 0)
 	maxVal := config.ToFloatDefault(params["max"], 100)
+	borderColor := resolveColorFromMap(params["borderColors"], b.EnforcedBorderValue, b.HasBorderValue)
+	if borderColor == "" {
+		borderColor = strings.TrimSpace(config.ToString(params["borderColor"]))
+	}
+	bw := config.ToIntDefault(params["borderWidth"], 2)
+	indicatorColor := resolveColorFromMap(params["indicatorColors"], b.EnforcedIndicatorValue, b.HasIndicatorValue)
+	indicatorPosition := strings.ToLower(strings.TrimSpace(config.ToString(params["indicatorPosition"])))
+	indicatorRadius := config.ToIntDefault(params["indicatorRadius"], 7)
 	b.Mu.Unlock()
 
 	ctx.FillStyle = colorStr
@@ -631,13 +725,34 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 		}
 	}
 
-	borderColor := strings.TrimSpace(config.ToString(params["borderColor"]))
-	if borderColor != "" && config.IsValidHexColor(borderColor) {
-		bw := config.ToIntDefault(params["borderWidth"], 2)
-		if bw > 0 {
-			ctx.FillStyle = borderColor
-			ctx.StrokeRect(x, y, w, h, bw)
+	if borderColor != "" && config.IsValidHexColor(borderColor) && bw > 0 {
+		ctx.FillStyle = borderColor
+		ctx.StrokeRect(x, y, w, h, bw)
+	}
+
+	if indicatorColor != "" && config.IsValidHexColor(indicatorColor) && indicatorRadius > 0 {
+		r := float64(indicatorRadius)
+		margin := float64(bw) + 4.0
+		if margin < 6.0 {
+			margin = 6.0
 		}
+		cx := x + w - r - margin
+		cy := y + r + margin
+		switch indicatorPosition {
+		case "top-left":
+			cx = x + r + margin
+			cy = y + r + margin
+		case "bottom-left":
+			cx = x + r + margin
+			cy = y + h - r - margin
+		case "bottom-right":
+			cx = x + w - r - margin
+			cy = y + h - r - margin
+		}
+		ctx.FillStyle = "#111111"
+		ctx.FillCircle(cx, cy, r+2)
+		ctx.FillStyle = indicatorColor
+		ctx.FillCircle(cx, cy, r)
 	}
 }
 
@@ -878,6 +993,28 @@ func (b *Button) ButtonStateChanged(buttonID int, attribute, nodeid string, val 
 	if attribute == "blink" {
 		b.EnforcedBlink = isTruthyBlink(val)
 	}
+
+	if attribute == "borderNodeid" && nodeid == config.ToString(b.Params["borderNodeid"]) {
+		b.EnforcedBorderValue = normalizeNodeValue(val)
+		b.HasBorderValue = true
+	}
+
+	if attribute == "indicatorNodeid" && nodeid == config.ToString(b.Params["indicatorNodeid"]) {
+		b.EnforcedIndicatorValue = normalizeNodeValue(val)
+		b.HasIndicatorValue = true
+	}
+}
+
+// normalizeNodeValue converts an external node payload into a normalized string
+// representation, mapping booleans to "true"/"false" and falling back to config.ToString.
+func normalizeNodeValue(val interface{}) string {
+	if bVal, ok := val.(bool); ok {
+		if bVal {
+			return "true"
+		}
+		return "false"
+	}
+	return config.ToString(val)
 }
 
 // TouchMove tracks touch coordinates, updates directional movement flags, and

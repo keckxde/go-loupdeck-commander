@@ -22,8 +22,8 @@ import (
 var nodeIDRegex = regexp.MustCompile(`^ns=\d+;[sibg]=.*$`)
 
 // SubscriptionMapping binds a monitored OPC UA node to a specific control
-// element (touch field, knob, or button) and attribute ("nodeid", "opcua", or
-// "blink") in a Loupedeck profile.
+// element (touch field, knob, or button) and attribute ("nodeid", "opcua",
+// "blink", "borderNodeid", or "indicatorNodeid") in a Loupedeck profile.
 type SubscriptionMapping struct {
 	Field      string `json:"field,omitempty"`
 	ButtonID   int    `json:"buttonID"`
@@ -348,7 +348,8 @@ func (o *OPCUAIf) Init(options map[string]interface{}, prof *config.Profile) {
 // collectProfileSubscriptions scans all touch areas ("center", "left", "right"),
 // "knobs", and "buttons" in prof in deterministic key order, expands node ID
 // templates using baseOptions, and records valid OPC UA node IDs found in
-// element params ("nodeid", "blink") and states ("opcua", "blink").
+// element params ("nodeid", "blink", "borderNodeid", "indicatorNodeid") and
+// states ("opcua", "blink").
 func (o *OPCUAIf) collectProfileSubscriptions(baseOptions map[string]interface{}, prof *config.Profile) {
 	if prof == nil {
 		return
@@ -380,7 +381,7 @@ func (o *OPCUAIf) collectProfileSubscriptions(baseOptions map[string]interface{}
 			localOptions["key"] = buttonID
 
 			if params, ok := elem["params"].(map[string]interface{}); ok && params != nil {
-				for _, attr := range []string{"nodeid", "blink"} {
+				for _, attr := range []string{"nodeid", "blink", "borderNodeid", "indicatorNodeid"} {
 					if rawVal, exists := params[attr]; exists && rawVal != nil {
 						nodeID := o.FormatString(config.ToString(rawVal), localOptions, nil)
 						if o.IsNodeID(nodeID) {

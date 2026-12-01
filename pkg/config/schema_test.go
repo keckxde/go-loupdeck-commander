@@ -607,3 +607,152 @@ touch:
 		})
 	}
 }
+
+// TestBorderAndIndicatorSchemaValidation verifies schema decoding, ToMap,
+// schema validation, and ValidateProfileData checks for borderNodeid,
+// borderColors, indicatorNodeid, indicatorColors, indicatorPosition, and
+// indicatorRadius.
+func TestBorderAndIndicatorSchemaValidation(t *testing.T) {
+	validYAML := `
+profile: "IndicatorTest"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        borderNodeid: "ns=2;s=Port.{key}.Link"
+        borderColors:
+          "true": "#22c55e"
+          "false": "#ef4444"
+        indicatorNodeid: "ns=2;s=Port.{key}.Poe"
+        indicatorColors:
+          "true": "#ffaa00"
+          "default": "#333333"
+        indicatorPosition: "bottom-left"
+        indicatorRadius: 6
+      states:
+        default: {}
+`
+	doc, err := ParseTypedProfileBytes([]byte(validYAML))
+	if err != nil {
+		t.Fatalf("expected valid border/indicator profile, got error: %v", err)
+	}
+	m := doc.Touch.Center["0"].Params.ToMap()
+	if m["borderNodeid"] != "ns=2;s=Port.{key}.Link" ||
+		m["indicatorNodeid"] != "ns=2;s=Port.{key}.Poe" ||
+		m["indicatorPosition"] != "bottom-left" ||
+		m["indicatorRadius"] != 6 {
+		t.Fatalf("unexpected ToMap() output: %+v", m)
+	}
+	bc, _ := m["borderColors"].(map[string]string)
+	ic, _ := m["indicatorColors"].(map[string]string)
+	if bc["true"] != "#22c55e" || ic["true"] != "#ffaa00" {
+		t.Fatalf("unexpected color maps in ToMap(): border=%+v indicator=%+v", bc, ic)
+	}
+
+	validPath := filepath.Join(t.TempDir(), "valid-ind.yaml")
+	if err := os.WriteFile(validPath, []byte(validYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parsedMap, err := ParseConfigFileSafe(validPath)
+	if err != nil {
+		t.Fatalf("ParseConfigFileSafe failed: %v", err)
+	}
+	issues := ValidateProfileData(parsedMap, ValidateOptions{FileName: "profile.yaml"})
+	for _, iss := range issues {
+		for _, fld := range []string{"borderNodeid", "borderColors", "indicatorNodeid", "indicatorColors", "indicatorPosition", "indicatorRadius"} {
+			if strings.Contains(iss.Path, fld) {
+				t.Fatalf("unexpected validation issue for valid border/indicator fields: %+v", iss)
+			}
+		}
+	}
+
+	invalidCases := []struct {
+		name      string
+		yaml      string
+		wantErr   string
+		warnField string
+	}{
+		{
+			name: "invalid borderColors hex",
+			yaml: `
+profile: "BadBorderColors"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        borderColors:
+          "true": "green"
+      states:
+        default: {}
+`,
+			wantErr:   "borderColors.true: invalid hex color",
+			warnField: "borderColors.true",
+		},
+		{
+			name: "invalid indicatorPosition",
+			yaml: `
+profile: "BadIndicatorPos"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        indicatorPosition: "center"
+      states:
+        default: {}
+`,
+			wantErr:   "indicatorPosition: invalid position",
+			warnField: "indicatorPosition",
+		},
+		{
+			name: "negative indicatorRadius",
+			yaml: `
+profile: "BadIndicatorRadius"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        indicatorRadius: -1
+      states:
+        default: {}
+`,
+			wantErr:   "indicatorRadius: must be >= 0",
+			warnField: "indicatorRadius",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseTypedProfileBytes([]byte(tc.yaml))
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+			}
+			casePath := filepath.Join(t.TempDir(), tc.name+".yaml")
+			if writeErr := os.WriteFile(casePath, []byte(tc.yaml), 0o600); writeErr != nil {
+				t.Fatal(writeErr)
+			}
+			rawMap, parseErr := ParseConfigFileSafe(casePath)
+			if parseErr != nil {
+				t.Fatalf("ParseConfigFileSafe failed: %v", parseErr)
+			}
+			valIssues := ValidateProfileData(rawMap, ValidateOptions{FileName: "profile.yaml"})
+			found := false
+			for _, iss := range valIssues {
+				if strings.Contains(iss.Path, tc.warnField) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("expected ValidateProfileData issue for %q, got %+v", tc.warnField, valIssues)
+			}
+		})
+	}
+}

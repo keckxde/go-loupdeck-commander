@@ -149,8 +149,14 @@ type ControlParamsSpec struct {
 	TextOutlineWidth *int           `yaml:"textOutlineWidth,omitempty" json:"textOutlineWidth,omitempty"`
 	TextOffsetX      *float64       `yaml:"textOffsetX,omitempty"      json:"textOffsetX,omitempty"`
 	TextOffsetY      *float64       `yaml:"textOffsetY,omitempty"      json:"textOffsetY,omitempty"`
-	BorderColor      string         `yaml:"borderColor,omitempty"      json:"borderColor,omitempty"`
-	BorderWidth      *int           `yaml:"borderWidth,omitempty"      json:"borderWidth,omitempty"`
+	BorderColor       string            `yaml:"borderColor,omitempty"       json:"borderColor,omitempty"`
+	BorderWidth       *int              `yaml:"borderWidth,omitempty"       json:"borderWidth,omitempty"`
+	BorderNodeID      string            `yaml:"borderNodeid,omitempty"      json:"borderNodeid,omitempty"`
+	BorderColors      map[string]string `yaml:"borderColors,omitempty"      json:"borderColors,omitempty"`
+	IndicatorNodeID   string            `yaml:"indicatorNodeid,omitempty"   json:"indicatorNodeid,omitempty"`
+	IndicatorColors   map[string]string `yaml:"indicatorColors,omitempty"   json:"indicatorColors,omitempty"`
+	IndicatorPosition string            `yaml:"indicatorPosition,omitempty" json:"indicatorPosition,omitempty"`
+	IndicatorRadius   *int              `yaml:"indicatorRadius,omitempty"   json:"indicatorRadius,omitempty"`
 	Image            string         `yaml:"image,omitempty"            json:"image,omitempty"`
 	LevelBar       any            `yaml:"levelBar,omitempty"       json:"levelBar,omitempty"`
 	LevelColor     string         `yaml:"levelColor,omitempty"     json:"levelColor,omitempty"`
@@ -237,6 +243,32 @@ func (c *ControlParamsSpec) ToMap() map[string]any {
 	}
 	if c.BorderWidth != nil {
 		out["borderWidth"] = *c.BorderWidth
+	}
+	if c.BorderNodeID != "" {
+		out["borderNodeid"] = c.BorderNodeID
+	}
+	if len(c.BorderColors) > 0 {
+		cp := make(map[string]string, len(c.BorderColors))
+		for k, v := range c.BorderColors {
+			cp[k] = v
+		}
+		out["borderColors"] = cp
+	}
+	if c.IndicatorNodeID != "" {
+		out["indicatorNodeid"] = c.IndicatorNodeID
+	}
+	if len(c.IndicatorColors) > 0 {
+		cp := make(map[string]string, len(c.IndicatorColors))
+		for k, v := range c.IndicatorColors {
+			cp[k] = v
+		}
+		out["indicatorColors"] = cp
+	}
+	if c.IndicatorPosition != "" {
+		out["indicatorPosition"] = c.IndicatorPosition
+	}
+	if c.IndicatorRadius != nil {
+		out["indicatorRadius"] = *c.IndicatorRadius
 	}
 	if c.Image != "" {
 		out["image"] = c.Image
@@ -669,6 +701,22 @@ func (p *ControlParamsSpec) Validate(path string) error {
 	}
 	if p.BorderWidth != nil && (*p.BorderWidth < 0 || *p.BorderWidth > 10) {
 		return fmt.Errorf("%s.borderWidth: must be between 0 and 10 (got %d)", path, *p.BorderWidth)
+	}
+	for k, v := range p.BorderColors {
+		if v != "" && !hexColorRegex.MatchString(v) {
+			return fmt.Errorf("%s.borderColors.%s: invalid hex color %q (expected #RRGGBB)", path, k, v)
+		}
+	}
+	for k, v := range p.IndicatorColors {
+		if v != "" && !hexColorRegex.MatchString(v) {
+			return fmt.Errorf("%s.indicatorColors.%s: invalid hex color %q (expected #RRGGBB)", path, k, v)
+		}
+	}
+	if p.IndicatorPosition != "" && !sliceContains(validIndicatorPositions, p.IndicatorPosition) {
+		return fmt.Errorf("%s.indicatorPosition: invalid position %q (allowed: top-right, top-left, bottom-right, bottom-left)", path, p.IndicatorPosition)
+	}
+	if p.IndicatorRadius != nil && *p.IndicatorRadius < 0 {
+		return fmt.Errorf("%s.indicatorRadius: must be >= 0 (got %d)", path, *p.IndicatorRadius)
 	}
 	if p.MinPressedMode != "" && !sliceContains(validMinPressedModes, p.MinPressedMode) {
 		return fmt.Errorf("%s.minPressedMode: invalid mode %q (allowed: immediate, delayed)", path, p.MinPressedMode)

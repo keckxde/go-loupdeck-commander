@@ -18,15 +18,17 @@ var (
 	validTextAligns      = []string{"left", "center", "right"}
 	validTextBaselines   = []string{"top", "middle", "bottom"}
 	validFontWeights     = []string{"normal", "bold"}
-	validMinPressedModes = []string{"immediate", "delayed"}
-	validLevelDirections = []string{"", "bottom", "top", "left", "right"}
-	nodeIDRegex          = regexp.MustCompile(`^ns=\d+;[sibg]=.+$`)
+	validMinPressedModes    = []string{"immediate", "delayed"}
+	validLevelDirections    = []string{"", "bottom", "top", "left", "right"}
+	validIndicatorPositions = []string{"", "top-right", "top-left", "bottom-right", "bottom-left"}
+	nodeIDRegex             = regexp.MustCompile(`^ns=\d+;[sibg]=.+$`)
 
 	builtinButtonParams = []string{
 		"id", "key", "state", "width", "height", "min", "max", "x", "y",
 		"color", "text", "textColor", "textAlign", "textBaseline", "font",
 		"fontSize", "fontWeight", "textRotation",
 		"textOutlineColor", "textOutlineWidth", "textOffsetX", "textOffsetY", "borderColor", "borderWidth",
+		"borderNodeid", "borderColors", "indicatorNodeid", "indicatorColors", "indicatorPosition", "indicatorRadius",
 		"levelBar", "levelColor", "levelDirection", "levelText",
 		"value", "touchvalue", "minPressed", "minPressedMode", "moveLeft", "moveRight", "moveUp", "moveDown",
 		"nodeid", "type", "group", "filter", "blink", "vibrate", "profile",
@@ -743,6 +745,20 @@ func validateButtonEntry(
 		}
 	}
 
+	for _, attr := range []string{"borderNodeid", "indicatorNodeid"} {
+		if rawNode, exists := params[attr]; exists && ToString(rawNode) != "" {
+			formattedNode := FormatTemplate(ToString(rawNode), contextOptions)
+			if !nodeIDRegex.MatchString(formattedNode) {
+				addIssue(
+					"warning",
+					pathPrefix+".params."+attr,
+					fmt.Sprintf(`OPC UA %s "%s" does not match standard format "ns=<index>;<s|i|b|g>=<id>".`, attr, formattedNode),
+					"",
+				)
+			}
+		}
+	}
+
 	for _, stateName := range stateKeys {
 		statePath := fmt.Sprintf("%s.states.%s", pathPrefix, stateName)
 		rawState, ok := statesMap[stateName].(map[string]any)
@@ -1260,6 +1276,64 @@ func validateTextFormattingParams(m map[string]any, prefix string, addIssue func
 				prefix+"borderWidth",
 				fmt.Sprintf(`Invalid borderWidth "%v". Must be an integer between 0 and 10.`, bw),
 				`Use an integer between 0 and 10 (e.g. 2).`,
+			)
+		}
+	}
+	for _, mapField := range []string{"borderColors", "indicatorColors"} {
+		rawMap, exists := m[mapField]
+		if !exists || rawMap == nil {
+			continue
+		}
+		switch cm := rawMap.(type) {
+		case map[string]any:
+			for _, k := range OrderedKeys(cm) {
+				v := cm[k]
+				if v != nil && ToString(v) != "" && !hexColorRegex.MatchString(ToString(v)) {
+					addIssue(
+						"warning",
+						fmt.Sprintf("%s%s.%s", prefix, mapField, k),
+						fmt.Sprintf(`%s[%q] color "%s" is not a 6-digit hex color (#RRGGBB).`, mapField, k, ToString(v)),
+						`Use 6-digit hex format like "#22c55e".`,
+					)
+				}
+			}
+		case map[string]string:
+			for k, v := range cm {
+				if v != "" && !hexColorRegex.MatchString(v) {
+					addIssue(
+						"warning",
+						fmt.Sprintf("%s%s.%s", prefix, mapField, k),
+						fmt.Sprintf(`%s[%q] color "%s" is not a 6-digit hex color (#RRGGBB).`, mapField, k, v),
+						`Use 6-digit hex format like "#22c55e".`,
+					)
+				}
+			}
+		default:
+			addIssue(
+				"warning",
+				prefix+mapField,
+				fmt.Sprintf(`Invalid %s: must be a mapping of state/value strings to #RRGGBB hex colors.`, mapField),
+				"",
+			)
+		}
+	}
+	if ip, exists := m["indicatorPosition"]; exists && ip != nil && ToString(ip) != "" {
+		if !sliceContains(validIndicatorPositions, ToString(ip)) {
+			addIssue(
+				"warning",
+				prefix+"indicatorPosition",
+				fmt.Sprintf(`Invalid indicatorPosition "%s". Valid positions are: top-right, top-left, bottom-right, bottom-left.`, ToString(ip)),
+				`Use one of: "top-right", "top-left", "bottom-right", "bottom-left".`,
+			)
+		}
+	}
+	if ir, exists := m["indicatorRadius"]; exists && ir != nil && ToString(ir) != "" {
+		if r, ok := ToInt(ir); !ok || r <= 0 {
+			addIssue(
+				"warning",
+				prefix+"indicatorRadius",
+				fmt.Sprintf(`Invalid indicatorRadius "%v". Must be a positive integer.`, ir),
+				`Use a positive integer (e.g. 7).`,
 			)
 		}
 	}

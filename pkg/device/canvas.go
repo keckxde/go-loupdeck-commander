@@ -55,6 +55,7 @@ var (
 	faceCacheMu sync.Mutex
 	faceCache   = make(map[string]font.Face)
 	fontSizeRe  = regexp.MustCompile(`(\d+(?:\.\d+)?)px`)
+	rgbNumsRe   = regexp.MustCompile(`\d+`)
 )
 
 // initFonts lazily parses the embedded Go Regular and Go Bold TrueType fonts
@@ -278,6 +279,67 @@ func (ctx *Context2D) FillRect(x, y, width, height float64) {
 		return
 	}
 	draw.Draw(ctx.Canvas.Img, rect, &image.Uniform{C: col}, image.Point{}, draw.Src)
+}
+
+// isValidCanvasColor reports whether colorStr is a valid #RRGGBB hex color or
+// rgb(...)/rgba(...) CSS color supported by config.ColorToRGBBytes.
+func isValidCanvasColor(colorStr string) bool {
+	s := strings.TrimSpace(colorStr)
+	if config.IsValidHexColor(s) {
+		return true
+	}
+	if strings.HasPrefix(strings.ToLower(s), "rgb") {
+		return len(rgbNumsRe.FindAllString(s, 3)) >= 3
+	}
+	return false
+}
+
+// FillCircle draws a filled circle centered at (cx, cy) with the given radius
+// using ctx.FillStyle, clamped to the Canvas bounds. If radius <= 0 or the
+// color is invalid, FillCircle is a no-op.
+func (ctx *Context2D) FillCircle(cx, cy, radius float64) {
+	if ctx == nil || ctx.Canvas == nil || ctx.Canvas.Img == nil || radius <= 0 || !isValidCanvasColor(ctx.FillStyle) {
+		return
+	}
+	r, g, b := config.ColorToRGBBytes(ctx.FillStyle)
+	col := color.RGBA{R: r, G: g, B: b, A: 255}
+	bounds := ctx.Canvas.Img.Bounds()
+	if bounds.Empty() {
+		return
+	}
+
+	minX := int(math.Floor(cx - radius))
+	maxX := int(math.Ceil(cx + radius))
+	minY := int(math.Floor(cy - radius))
+	maxY := int(math.Ceil(cy + radius))
+
+	if minX < bounds.Min.X {
+		minX = bounds.Min.X
+	}
+	if maxX >= bounds.Max.X {
+		maxX = bounds.Max.X - 1
+	}
+	if minY < bounds.Min.Y {
+		minY = bounds.Min.Y
+	}
+	if maxY >= bounds.Max.Y {
+		maxY = bounds.Max.Y - 1
+	}
+	if minX > maxX || minY > maxY {
+		return
+	}
+
+	r2 := radius * radius
+	for py := minY; py <= maxY; py++ {
+		dy := float64(py) - cy
+		dy2 := dy * dy
+		for px := minX; px <= maxX; px++ {
+			dx := float64(px) - cx
+			if dx*dx+dy2 <= r2 {
+				ctx.Canvas.Img.SetRGBA(px, py, col)
+			}
+		}
+	}
 }
 
 // StrokeRect draws a rectangular border of thickness strokeWidth inside
