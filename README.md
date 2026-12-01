@@ -139,6 +139,30 @@ The repository includes a ready-to-run Smart Home configuration in [`config/conf
 - **[`config/profile-lights.yaml`](config/profile-lights.yaml) (`lights`)**: Controls room lighting (`Living Room`, `Kitchen`, `Bedroom`, `Office`, `Hallway`, `Bathroom`, `Garden`, `Garage`), lighting scenes (`Movie Scene`, `Reading`, `Party Mode`), a 1s delayed-hold `ALL OFF` master button, `AUTO LUX` daylight toggle on the right touch strip, and 6 rotary dimmers (`knobTL`..`knobBR`).
 - **[`config/profile-sockets.yaml`](config/profile-sockets.yaml) (`sockets`)**: Controls smart power outlets (`Coffee Maker`, `Desk PC`, `3D Printer`, `Home NAS`, `TV & Audio`, `Dishwasher`, `Washer`, `EV Wallbox`, `Heat Pump`, `Garden Pump`, `PV Priority`), a 1.5s delayed-hold `Kill Standby` button, `ECO MODE` load-shedding toggle, and rotary controls for EV charge current, heat pump target temperature, and ventilation speed.
 
+### Rotary Knobs Usage & Behavior
+
+Rotary knobs (`knobTL`, `knobCL`, `knobBL`, `knobTR`, `knobCR`, `knobBR`) support both **rotation** and **click** interactions:
+
+- **Immediate transmission on `rotate` and click**: Turning a knob immediately executes its configured actions (`opcua`, `http`, `cmd`, etc.) with the updated `{value}` on every rotation step, in addition to transmitting on knob click. Profile-level click filters (`parameters.filter: pressed` or `released`) prevent double-firing on clicks without blocking `rotated` events.
+- **Clamped value range (`0` to `100` by default)**:
+  - Rotating **clockwise** increases `{value}` and clamps at `max` (default: `100`).
+  - Rotating **counter-clockwise** decreases `{value}` and clamps at `min` (default: `0`).
+  - Values stop at the configured bounds instead of wrapping around. The default initial value is `50` and can be customized per knob via `params`:
+
+```yaml
+knobs:
+  knobTL:
+    states:
+      "0":
+        cmd: 'echo "Living Room Dimmer: {value}%"'
+        opcua: ns={namespace};s=Home.Lights.LivingRoom.BrightnessIn
+    params:
+      min: 0       # Counter-clockwise lower limit (default: 0)
+      max: 100     # Clockwise upper limit (default: 100)
+      value: 50    # Initial value (default: 50)
+      nodeid: ns={namespace};s=Home.Lights.LivingRoom.BrightnessOut
+```
+
 ---
 
 ## Building, Testing & Packaging
