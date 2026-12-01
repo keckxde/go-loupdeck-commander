@@ -23,8 +23,17 @@ touch:
       params:
         text: SOCKETS
         font: 11px bold Arial
-        textBaseline: middle
+        textBaseline: top
         image: data/icons/side_sockets.png
+        levelBar: true
+        levelColor: "#22c55e"
+        levelDirection: bottom
+        levelText: "{value}%"
+        min: 0
+        max: 100
+        value: 50
+        group: ventilationSpeed
+        nodeid: ns={namespace};s=Home.Sockets.Ventilation.SpeedOut
   right:
     "0":
       states:
@@ -271,4 +280,5 @@ knobs:
         cmd: 'echo "Ventilation Fan Level: {value}%"'
         opcua: ns={namespace};s=Home.Sockets.Ventilation.SpeedIn
     params:
+      group: ventilationSpeed
       nodeid: ns={namespace};s=Home.Sockets.Ventilation.SpeedOut
