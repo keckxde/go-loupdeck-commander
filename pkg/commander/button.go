@@ -27,31 +27,39 @@ const (
 	MinPressedImmediate = "immediate"
 	// MinPressedDelayed defers command execution until release after holding for minPressed ms.
 	MinPressedDelayed = "delayed"
+
+	// DefaultRotateEchoSuppressDuration is the default window after a local
+	// rotary or group-synced value change during which stale mismatched nodeid
+	// echoes are suppressed.
+	DefaultRotateEchoSuppressDuration = 600 * time.Millisecond
 )
 
 // Button manages the state machine, rendering, image caching, hold timing,
 // and command execution for an individual hardware, rotary, or touchscreen control.
 type Button struct {
-	Mu               sync.RWMutex
-	ID               string
-	Profile          *config.Profile
-	Params           map[string]interface{}
-	States           map[string]map[string]interface{}
-	Keys             []string
-	ImgBuffers       map[string]image.Image
-	Index            int
-	IndexBeforePress int
-	HoldTimer        *time.Timer
-	EnforcedIndex    int
-	EnforcedBlink    bool
-	Inversed         bool
-	Event            string
-	PressActive      bool
-	TimeStampPressed int64
-	TimeStampRelease int64
-	TimeHold         int64
-	Counter          int
-	Ifaces           *interfaces.Manager
+	Mu                   sync.RWMutex
+	ID                   string
+	Profile              *config.Profile
+	Params               map[string]interface{}
+	States               map[string]map[string]interface{}
+	Keys                 []string
+	ImgBuffers           map[string]image.Image
+	Index                int
+	IndexBeforePress     int
+	HoldTimer            *time.Timer
+	EnforcedIndex        int
+	EnforcedBlink        bool
+	Inversed             bool
+	Event                string
+	PressActive          bool
+	TimeStampPressed     int64
+	TimeStampRelease     int64
+	TimeHold             int64
+	Counter              int
+	Ifaces               *interfaces.Manager
+	lastLocalValueUpdate time.Time
+	rotateEchoSuppress   time.Duration
+	nowFn                func() time.Time
 }
 
 // NewButton constructs a Button with default rendering and interaction parameters,
@@ -396,6 +404,24 @@ func (b *Button) GetValue() float64 {
 	return config.ToFloatDefault(b.Params["value"], 50)
 }
 
+// now returns the current timestamp using nowFn when configured or time.Now
+// otherwise. Caller must hold b.Mu.
+func (b *Button) now() time.Time {
+	if b.nowFn != nil {
+		return b.nowFn()
+	}
+	return time.Now()
+}
+
+// echoSuppressDuration returns the configured echo-suppression window,
+// defaulting to DefaultRotateEchoSuppressDuration when unset. Caller must hold b.Mu.
+func (b *Button) echoSuppressDuration() time.Duration {
+	if b.rotateEchoSuppress > 0 {
+		return b.rotateEchoSuppress
+	}
+	return DefaultRotateEchoSuppressDuration
+}
+
 // SetValue clamps val to [min, max] and updates the button's numeric value in
 // a thread-safe manner.
 func (b *Button) SetValue(val float64) {
@@ -409,6 +435,7 @@ func (b *Button) SetValue(val float64) {
 		val = maxVal
 	}
 	b.Params["value"] = val
+	b.lastLocalValueUpdate = b.now()
 }
 
 // DrawPhysical sends the current state's RGB LED color for hardware button id
@@ -794,6 +821,7 @@ func (b *Button) Rotated(delta int) bool {
 	minVal := config.ToFloatDefault(b.Params["min"], 0)
 	maxVal := config.ToFloatDefault(b.Params["max"], 100)
 	b.Params["value"] = config.CalcDelta(curVal, float64(delta), minVal, maxVal)
+	b.lastLocalValueUpdate = b.now()
 	targetIdx := b.Index
 	b.Mu.Unlock()
 
@@ -835,7 +863,15 @@ func (b *Button) ButtonStateChanged(buttonID int, attribute, nodeid string, val 
 			} else if f > maxVal {
 				f = maxVal
 			}
-			b.Params["value"] = f
+			curVal := config.ToFloatDefault(b.Params["value"], 50)
+			if !b.lastLocalValueUpdate.IsZero() && b.now().Sub(b.lastLocalValueUpdate) < b.echoSuppressDuration() {
+				if f == curVal {
+					b.lastLocalValueUpdate = time.Time{}
+				}
+			} else {
+				b.Params["value"] = f
+				b.lastLocalValueUpdate = time.Time{}
+			}
 		}
 	}
 

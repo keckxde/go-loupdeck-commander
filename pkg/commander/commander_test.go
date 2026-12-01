@@ -969,6 +969,23 @@ profiles:
 		t.Fatal(err)
 	}
 
+	var clockMu sync.Mutex
+	curNow := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	fakeNow := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	}
+	handler.Mu.RLock()
+	leftBtn := handler.Screens["left"].GetButton("0")
+	knobBtn := handler.Knobs.GetButton("knobTL")
+	handler.Mu.RUnlock()
+	if leftBtn == nil || knobBtn == nil {
+		t.Fatalf("expected left.0 and knobTL buttons to be registered")
+	}
+	leftBtn.SetNowFn(fakeNow)
+	knobBtn.SetNowFn(fakeNow)
+
 	getControlSnap := func(fieldName, controlID string) map[string]any {
 		t.Helper()
 		snap := handler.GetSnapshot()
@@ -994,7 +1011,11 @@ profiles:
 		t.Fatalf("expected touch.left.0 text == \"VOL 40%%\", got %v", leftSnap["text"])
 	}
 
-	// Simulate OPC UA update -> 85 on both touch.left."0" and knobTL, left screen changes
+	// Advance past the 600ms rotary echo-suppression window, then simulate OPC UA
+	// update -> 85 on both touch.left."0" and knobTL, left screen changes
+	clockMu.Lock()
+	curNow = curNow.Add(commander.DefaultRotateEchoSuppressDuration + 50*time.Millisecond)
+	clockMu.Unlock()
 	pushed := handler.Ifaces.OPCUA.SimulateNodeValue("ns=2;s=PA.Master.VolumeOut", 85)
 	if len(pushed) == 0 {
 		t.Fatalf("expected SimulateNodeValue to update subscribed controls")
@@ -1301,5 +1322,75 @@ func TestButtonDrawOutlineOffsetsAndBorder(t *testing.T) {
 	_, _, levelOutlineCnt := avgCenter(styledCanvas.Img, 65, 87, outlineCol)
 	if levelOutlineCnt != 0 {
 		t.Fatalf("expected levelText to reset TextOutlineColor/Width, found %d outline pixels", levelOutlineCnt)
+	}
+}
+
+// TestButtonRotatedSuppressesStaleNodeIDEcho verifies that stale nodeid echoes
+// arriving within the rotary echo-suppression window do not revert active knob
+// turns, while updates after the window or after a matching echo are accepted.
+func TestButtonRotatedSuppressesStaleNodeIDEcho(t *testing.T) {
+	data := map[string]any{
+		"params": map[string]any{
+			"value":  50.0,
+			"nodeid": "ns=2;s=Is1.Audio.out.VolumeRadio",
+		},
+		"states": map[string]any{
+			"0": map[string]any{},
+		},
+	}
+
+	btn := commander.NewButton("knobTL", 90, 90, data, "knobTL", nil, 0, 0, nil)
+
+	var clockMu sync.Mutex
+	curNow := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	btn.SetNowFn(func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	})
+	setNow := func(ts time.Time) {
+		clockMu.Lock()
+		curNow = ts
+		clockMu.Unlock()
+	}
+
+	t0 := curNow
+	for i := 0; i < 3; i++ {
+		if !btn.Rotated(1) {
+			t.Fatalf("expected Rotated(1) #%d to succeed", i+1)
+		}
+	}
+	if got := btn.GetValue(); got != 53 {
+		t.Fatalf("expected value == 53 after three +1 rotations, got %v", got)
+	}
+
+	// Within 600ms suppression window (+200ms): stale echo 51 is suppressed.
+	setNow(t0.Add(200 * time.Millisecond))
+	btn.ButtonStateChanged(0, "nodeid", "ns=2;s=Is1.Audio.out.VolumeRadio", 51)
+	if got := btn.GetValue(); got != 53 {
+		t.Fatalf("expected stale echo 51 to be suppressed (value == 53), got %v", got)
+	}
+
+	// Past suppression window (+650ms): external update 70 is accepted.
+	t1 := t0.Add(650 * time.Millisecond)
+	setNow(t1)
+	btn.ButtonStateChanged(0, "nodeid", "ns=2;s=Is1.Audio.out.VolumeRadio", 70)
+	if got := btn.GetValue(); got != 70 {
+		t.Fatalf("expected external update 70 after suppression window, got %v", got)
+	}
+
+	// Rotate +1 (70 -> 71), matching echo at +100ms clears window, then 80 at +150ms is accepted.
+	if !btn.Rotated(1) {
+		t.Fatalf("expected Rotated(1) to succeed")
+	}
+	if got := btn.GetValue(); got != 71 {
+		t.Fatalf("expected value == 71 after +1 rotation, got %v", got)
+	}
+	setNow(t1.Add(100 * time.Millisecond))
+	btn.ButtonStateChanged(0, "nodeid", "ns=2;s=Is1.Audio.out.VolumeRadio", 71)
+	setNow(t1.Add(150 * time.Millisecond))
+	btn.ButtonStateChanged(0, "nodeid", "ns=2;s=Is1.Audio.out.VolumeRadio", 80)
+	if got := btn.GetValue(); got != 80 {
+		t.Fatalf("expected external update 80 after matching echo cleared window, got %v", got)
 	}
 }
