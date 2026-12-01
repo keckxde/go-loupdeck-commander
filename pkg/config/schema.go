@@ -142,6 +142,9 @@ type ControlParamsSpec struct {
 	TextAlign      string         `yaml:"textAlign,omitempty"      json:"textAlign,omitempty"`
 	TextBaseline   string         `yaml:"textBaseline,omitempty"   json:"textBaseline,omitempty"`
 	Font           string         `yaml:"font,omitempty"           json:"font,omitempty"`
+	FontSize       *float64       `yaml:"fontSize,omitempty"       json:"fontSize,omitempty"`
+	FontWeight     string         `yaml:"fontWeight,omitempty"     json:"fontWeight,omitempty"`
+	TextRotation   *int           `yaml:"textRotation,omitempty"   json:"textRotation,omitempty"`
 	Image          string         `yaml:"image,omitempty"          json:"image,omitempty"`
 	LevelBar       any            `yaml:"levelBar,omitempty"       json:"levelBar,omitempty"`
 	LevelColor     string         `yaml:"levelColor,omitempty"     json:"levelColor,omitempty"`
@@ -201,6 +204,15 @@ func (c *ControlParamsSpec) ToMap() map[string]any {
 	}
 	if c.Font != "" {
 		out["font"] = c.Font
+	}
+	if c.FontSize != nil {
+		out["fontSize"] = *c.FontSize
+	}
+	if c.FontWeight != "" {
+		out["fontWeight"] = c.FontWeight
+	}
+	if c.TextRotation != nil {
+		out["textRotation"] = *c.TextRotation
 	}
 	if c.Image != "" {
 		out["image"] = c.Image
@@ -609,6 +621,18 @@ func (p *ControlParamsSpec) Validate(path string) error {
 	}
 	if p.TextBaseline != "" && !sliceContains(validTextBaselines, p.TextBaseline) {
 		return fmt.Errorf("%s.textBaseline: invalid text baseline %q (allowed: top, middle, bottom)", path, p.TextBaseline)
+	}
+	if p.FontSize != nil && (*p.FontSize <= 0 || *p.FontSize > 200) {
+		return fmt.Errorf("%s.fontSize: must be > 0 and <= 200 (got %v)", path, *p.FontSize)
+	}
+	if p.FontWeight != "" {
+		fw := strings.ToLower(strings.TrimSpace(p.FontWeight))
+		if !sliceContains(validFontWeights, fw) {
+			return fmt.Errorf("%s.fontWeight: invalid font weight %q (allowed: normal, bold)", path, p.FontWeight)
+		}
+	}
+	if p.TextRotation != nil && !isValidTextRotation(*p.TextRotation) {
+		return fmt.Errorf("%s.textRotation: invalid text rotation %d (allowed: 0, 90, -90, 180, 270)", path, *p.TextRotation)
 	}
 	if p.MinPressedMode != "" && !sliceContains(validMinPressedModes, p.MinPressedMode) {
 		return fmt.Errorf("%s.minPressedMode: invalid mode %q (allowed: immediate, delayed)", path, p.MinPressedMode)

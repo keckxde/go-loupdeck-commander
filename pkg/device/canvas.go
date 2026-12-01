@@ -200,19 +200,28 @@ func (c *Canvas) ToRGB565(bigEndian bool) []byte {
 type contextState struct {
 	FillStyle                string
 	Font                     string
+	FontSize                 float64
+	FontWeight               string
 	TextAlign                string
 	TextBaseline             string
+	TextRotation             int
 	GlobalCompositeOperation string
 }
 
 // Context2D provides an HTML5 Canvas 2D-like drawing API for rendering solid
 // rectangles, scaled images, and aligned text onto a Canvas.
 type Context2D struct {
-	Canvas                   *Canvas
-	FillStyle                string
-	Font                     string
-	TextAlign                string
-	TextBaseline             string
+	Canvas    *Canvas
+	FillStyle string
+	Font      string
+	// FontSize overrides the pixel size parsed from Font when > 0.
+	FontSize float64
+	// FontWeight ("bold" or "normal", case-insensitive) overrides bold detection from Font when non-empty.
+	FontWeight   string
+	TextAlign    string
+	TextBaseline string
+	// TextRotation specifies clockwise text rotation in degrees (supported: 0, 90, -90, 180, 270).
+	TextRotation             int
 	GlobalCompositeOperation string
 	stack                    []contextState
 }
@@ -222,8 +231,11 @@ func (ctx *Context2D) Save() {
 	ctx.stack = append(ctx.stack, contextState{
 		FillStyle:                ctx.FillStyle,
 		Font:                     ctx.Font,
+		FontSize:                 ctx.FontSize,
+		FontWeight:               ctx.FontWeight,
 		TextAlign:                ctx.TextAlign,
 		TextBaseline:             ctx.TextBaseline,
+		TextRotation:             ctx.TextRotation,
 		GlobalCompositeOperation: ctx.GlobalCompositeOperation,
 	})
 }
@@ -238,8 +250,11 @@ func (ctx *Context2D) Restore() {
 	ctx.stack = ctx.stack[:len(ctx.stack)-1]
 	ctx.FillStyle = top.FillStyle
 	ctx.Font = top.Font
+	ctx.FontSize = top.FontSize
+	ctx.FontWeight = top.FontWeight
 	ctx.TextAlign = top.TextAlign
 	ctx.TextBaseline = top.TextBaseline
+	ctx.TextRotation = top.TextRotation
 	ctx.GlobalCompositeOperation = top.GlobalCompositeOperation
 }
 
@@ -284,8 +299,45 @@ func (ctx *Context2D) DrawImage(src image.Image, dx, dy, dw, dh float64) {
 	draw.Draw(ctx.Canvas.Img, dstRect, scaled, image.Point{}, draw.Over)
 }
 
-// FillText renders text at (x, y) using the current Font, FillStyle, TextAlign,
-// and TextBaseline properties.
+// rotateRGBA returns a pixel-exact copy of src rotated clockwise by rot
+// degrees (supported values: 90, 180, 270).
+func rotateRGBA(src *image.RGBA, rot int) *image.RGBA {
+	b := src.Bounds()
+	srcW, srcH := b.Dx(), b.Dy()
+	var rotW, rotH int
+	switch rot {
+	case 90, 270:
+		rotW, rotH = srcH, srcW
+	case 180:
+		rotW, rotH = srcW, srcH
+	default:
+		return src
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, rotW, rotH))
+	for sy := 0; sy < srcH; sy++ {
+		for sx := 0; sx < srcW; sx++ {
+			var dx, dy int
+			switch rot {
+			case 90:
+				dx = srcH - 1 - sy
+				dy = sx
+			case 270:
+				dx = sy
+				dy = srcW - 1 - sx
+			case 180:
+				dx = srcW - 1 - sx
+				dy = srcH - 1 - sy
+			}
+			srcOff := src.PixOffset(sx, sy)
+			dstOff := dst.PixOffset(dx, dy)
+			copy(dst.Pix[dstOff:dstOff+4], src.Pix[srcOff:srcOff+4])
+		}
+	}
+	return dst
+}
+
+// FillText renders text at (x, y) using the current Font, FontSize, FontWeight,
+// FillStyle, TextAlign, TextBaseline, and TextRotation properties.
 func (ctx *Context2D) FillText(text string, x, y float64) {
 	if text == "" {
 		return
@@ -300,7 +352,15 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 			size = v
 		}
 	}
+	if ctx.FontSize > 0 {
+		size = ctx.FontSize
+	}
 	isBold := strings.Contains(strings.ToLower(ctx.Font), "bold")
+	if fw := strings.ToLower(strings.TrimSpace(ctx.FontWeight)); fw == "bold" {
+		isBold = true
+	} else if fw == "normal" {
+		isBold = false
+	}
 	cacheKey := strconv.FormatBool(isBold) + ":" + strconv.FormatFloat(size, 'f', 1, 64)
 	face, ok := faceCache[cacheKey]
 	if !ok {
@@ -333,6 +393,81 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 	lineHeight := math.Ceil(ascent + descent + 2)
 	totalHeight := float64(len(lines)-1) * lineHeight
 
+	align := strings.ToLower(ctx.TextAlign)
+	srcUniform := image.NewUniform(col)
+
+	rot := ((ctx.TextRotation % 360) + 360) % 360
+	if rot == 90 || rot == 180 || rot == 270 {
+		lineWidths := make([]float64, len(lines))
+		maxLineW := 0.0
+		for i, line := range lines {
+			if line == "" {
+				continue
+			}
+			adv := font.MeasureString(face, line)
+			lw := float64(adv) / 64.0
+			lineWidths[i] = lw
+			if lw > maxLineW {
+				maxLineW = lw
+			}
+		}
+
+		pad := 2
+		bufW := int(math.Ceil(maxLineW)) + 2*pad
+		bufH := int(math.Ceil(ascent+descent+float64(len(lines)-1)*lineHeight)) + 2*pad
+		if bufW <= 0 || bufH <= 0 {
+			return
+		}
+
+		tmp := image.NewRGBA(image.Rect(0, 0, bufW, bufH))
+		for i, line := range lines {
+			if line == "" {
+				continue
+			}
+			lw := lineWidths[i]
+			drawX := float64(pad)
+			switch align {
+			case "center":
+				drawX = (float64(bufW) - lw) / 2.0
+			case "right", "end":
+				drawX = float64(bufW) - float64(pad) - lw
+			}
+			drawY := float64(pad) + ascent + float64(i)*lineHeight
+			d := &font.Drawer{
+				Dst:  tmp,
+				Src:  srcUniform,
+				Face: face,
+				Dot:  fixed.P(int(math.Round(drawX)), int(math.Round(drawY))),
+			}
+			d.DrawString(line)
+		}
+
+		rotImg := rotateRGBA(tmp, rot)
+		rotW := rotImg.Bounds().Dx()
+		rotH := rotImg.Bounds().Dy()
+
+		dstX := int(math.Round(x))
+		switch align {
+		case "center":
+			dstX = int(math.Round(x - float64(rotW)/2.0))
+		case "right", "end":
+			dstX = int(math.Round(x - float64(rotW)))
+		}
+
+		dstY := int(math.Round(y - float64(rotH)/2.0))
+		switch strings.ToLower(ctx.TextBaseline) {
+		case "top", "hanging":
+			dstY = int(math.Round(y))
+		case "middle":
+			dstY = int(math.Round(y - float64(rotH)/2.0))
+		case "bottom", "ideographic":
+			dstY = int(math.Round(y - float64(rotH)))
+		}
+
+		draw.Draw(ctx.Canvas.Img, image.Rect(dstX, dstY, dstX+rotW, dstY+rotH), rotImg, image.Point{}, draw.Over)
+		return
+	}
+
 	startY := y
 	switch strings.ToLower(ctx.TextBaseline) {
 	case "top", "hanging":
@@ -343,8 +478,6 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 		startY = y - descent - totalHeight
 	}
 
-	align := strings.ToLower(ctx.TextAlign)
-	srcUniform := image.NewUniform(col)
 	for i, line := range lines {
 		if line == "" {
 			continue

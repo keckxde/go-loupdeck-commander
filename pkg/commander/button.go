@@ -541,6 +541,9 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 	if rawText != "" {
 		ctx.FillStyle = textColorStr
 		ctx.Font = config.ToString(params["font"])
+		ctx.FontSize = config.ToFloatDefault(params["fontSize"], 0)
+		ctx.FontWeight = config.ToString(params["fontWeight"])
+		ctx.TextRotation = config.ToIntDefault(params["textRotation"], 0)
 		textAlign := config.ToString(params["textAlign"])
 		textBaseline := config.ToString(params["textBaseline"])
 		ctx.TextAlign = textAlign
@@ -575,6 +578,9 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 			dynamicLevelText := config.FormatTemplate(rawLevelText, params)
 			ctx.FillStyle = textColorStr
 			ctx.Font = config.ToString(params["font"])
+			ctx.FontSize = 0
+			ctx.FontWeight = ""
+			ctx.TextRotation = 0
 			ctx.TextAlign = "center"
 			ty := y + h - 10.0
 			ctx.TextBaseline = "bottom"

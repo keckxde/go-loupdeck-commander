@@ -1140,3 +1140,69 @@ func TestButtonLevelBarRenderingAndLayerOrder(t *testing.T) {
 	assertPixelRGBA(t, canvasRight.Img, 50, 200, barCol, "right direction filled")
 	assertPixelRGBA(t, canvasRight.Img, 10, 200, bgCol, "right direction unfilled")
 }
+
+// TestButtonDrawRotatedAndFormattedSideDisplay verifies that Button.Draw
+// renders fontSize, fontWeight, and textRotation (-90) centered on a 60x270
+// side display, and resets formatting before rendering horizontal levelText.
+func TestButtonDrawRotatedAndFormattedSideDisplay(t *testing.T) {
+	bgCol := color.RGBA{R: 0x0f, G: 0x17, B: 0x2a, A: 255}
+	data := map[string]any{
+		"params": map[string]any{
+			"color":        "#0f172a",
+			"textColor":    "#f8fafc",
+			"text":         "POWER",
+			"fontSize":     32.0,
+			"fontWeight":   "bold",
+			"textRotation": -90,
+			"textAlign":    "center",
+			"textBaseline": "middle",
+		},
+		"states": map[string]any{
+			"default": map[string]any{},
+		},
+	}
+
+	btn := commander.NewButton("right-0", 60, 270, data, "0", nil, 0, 0, nil)
+	canvas := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvas.GetContext2D())
+
+	b := canvas.Img.Bounds()
+	minX, minY := b.Max.X, b.Max.Y
+	maxX, maxY := -1, -1
+	count := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if canvas.Img.RGBAAt(x, y) != bgCol {
+				count++
+				if x < minX {
+					minX = x
+				}
+				if x > maxX {
+					maxX = x
+				}
+				if y < minY {
+					minY = y
+				}
+				if y > maxY {
+					maxY = y
+				}
+			}
+		}
+	}
+	if count == 0 {
+		t.Fatalf("expected non-background pixels for rotated side-display button text")
+	}
+	w := maxX - minX + 1
+	h := maxY - minY + 1
+	if h <= w {
+		t.Fatalf("expected rotated \"POWER\" bounding box height > width, got w=%d h=%d", w, h)
+	}
+	centerX := float64(minX+maxX) / 2.0
+	centerY := float64(minY+maxY) / 2.0
+	if centerX < 20 || centerX > 40 {
+		t.Fatalf("expected centered X near 30, got %.1f", centerX)
+	}
+	if centerY < 115 || centerY > 155 {
+		t.Fatalf("expected centered Y near 135, got %.1f", centerY)
+	}
+}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -277,6 +278,168 @@ touch:
 			}
 			if !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("expected error containing %q, got: %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
+// TestTypedAndUntypedTextFormattingValidation verifies schema decoding, ToMap,
+// schema validation, and ValidateProfileData warnings for fontSize, fontWeight,
+// and textRotation.
+func TestTypedAndUntypedTextFormattingValidation(t *testing.T) {
+	validYAML := `
+profile: "TextFormatTest"
+parameters:
+  hostname: "localhost"
+  fontSize: 16
+  fontWeight: "normal"
+  textRotation: 0
+touch:
+  right:
+    "0":
+      params:
+        text: "POWER"
+        fontSize: 32
+        fontWeight: "Bold"
+        textRotation: -90
+        textAlign: "center"
+        textBaseline: "middle"
+      states:
+        default: {}
+`
+	doc, err := ParseTypedProfileBytes([]byte(validYAML))
+	if err != nil {
+		t.Fatalf("expected valid text formatting profile, got error: %v", err)
+	}
+	ctrl := doc.Touch.Right["0"]
+	if ctrl == nil || ctrl.Params == nil {
+		t.Fatalf("expected touch.right.0 params to be populated")
+	}
+	m := ctrl.Params.ToMap()
+	if m["fontSize"] != float64(32) || m["fontWeight"] != "Bold" || m["textRotation"] != -90 {
+		t.Fatalf("unexpected ToMap() output for text formatting fields: %+v", m)
+	}
+
+	// Untyped validator should report zero issues for valid text formatting
+	validPath := filepath.Join(t.TempDir(), "valid-profile.yaml")
+	if err := os.WriteFile(validPath, []byte(validYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parsedMap, err := ParseConfigFileSafe(validPath)
+	if err != nil {
+		t.Fatalf("ParseConfigFileSafe failed: %v", err)
+	}
+	issues := ValidateProfileData(parsedMap, ValidateOptions{FileName: "profile.yaml"})
+	for _, iss := range issues {
+		if strings.Contains(iss.Path, "fontSize") || strings.Contains(iss.Path, "fontWeight") || strings.Contains(iss.Path, "textRotation") {
+			t.Fatalf("unexpected validation issue for valid text formatting: %+v", iss)
+		}
+	}
+
+	invalidCases := []struct {
+		name      string
+		yaml      string
+		wantErr   string
+		warnField string
+	}{
+		{
+			name: "fontSize zero",
+			yaml: `
+profile: "BadFontSizeZero"
+parameters:
+  hostname: "localhost"
+touch:
+  right:
+    "0":
+      params:
+        fontSize: 0
+      states:
+        default: {}
+`,
+			wantErr:   "fontSize: must be > 0 and <= 200",
+			warnField: "fontSize",
+		},
+		{
+			name: "fontSize too large",
+			yaml: `
+profile: "BadFontSizeLarge"
+parameters:
+  hostname: "localhost"
+touch:
+  right:
+    "0":
+      params:
+        fontSize: 250
+      states:
+        default: {}
+`,
+			wantErr:   "fontSize: must be > 0 and <= 200",
+			warnField: "fontSize",
+		},
+		{
+			name: "invalid fontWeight",
+			yaml: `
+profile: "BadFontWeight"
+parameters:
+  hostname: "localhost"
+touch:
+  right:
+    "0":
+      params:
+        fontWeight: "heavy"
+      states:
+        default: {}
+`,
+			wantErr:   "invalid font weight \"heavy\"",
+			warnField: "fontWeight",
+		},
+		{
+			name: "invalid textRotation",
+			yaml: `
+profile: "BadTextRotation"
+parameters:
+  hostname: "localhost"
+touch:
+  right:
+    "0":
+      params:
+        textRotation: 45
+      states:
+        default: {}
+`,
+			wantErr:   "invalid text rotation 45",
+			warnField: "textRotation",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseTypedProfileBytes([]byte(tc.yaml))
+			if err == nil {
+				t.Fatalf("expected typed schema error containing %q, got nil", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected typed schema error containing %q, got: %v", tc.wantErr, err)
+			}
+
+			casePath := filepath.Join(t.TempDir(), tc.name+".yaml")
+			if writeErr := os.WriteFile(casePath, []byte(tc.yaml), 0o600); writeErr != nil {
+				t.Fatal(writeErr)
+			}
+			rawMap, parseErr := ParseConfigFileSafe(casePath)
+			if parseErr != nil {
+				t.Fatalf("ParseConfigFileSafe failed: %v", parseErr)
+			}
+			valIssues := ValidateProfileData(rawMap, ValidateOptions{FileName: "profile.yaml"})
+			found := false
+			for _, iss := range valIssues {
+				if strings.Contains(iss.Path, tc.warnField) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("expected ValidateProfileData issue for %q, got %+v", tc.warnField, valIssues)
 			}
 		})
 	}

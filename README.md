@@ -203,6 +203,36 @@ touch:
         default: {}
 ```
 
+### Enhanced Text Formatting (`fontSize`, `fontWeight`, `textRotation`)
+
+Touchscreen tiles and side-strip displays (`touch.center`, `touch.left`, `touch.right`) support explicit typography and rotation overrides in `params`, `states.<key>`, or profile `parameters`:
+
+- `font`: CSS-like font string (e.g. `"bold 24px Arial"`)
+- `fontSize`: Numeric pixel size override (`> 0` and `<= 200`); takes precedence over the pixel size parsed from `font`
+- `fontWeight`: `"normal"` or `"bold"` (case-insensitive); overrides bold detection from `font`
+- `textRotation`: Text rotation in degrees — `0` (horizontal, default), `-90` (bottom → top), `90` (top → bottom), `180` (inverted), or `270` (equivalent to `-90`)
+- `textAlign`: `"left"`, `"center"`, or `"right"`
+- `textBaseline`: `"top"`, `"middle"`, or `"bottom"`
+
+Example vertical rotated banner on the `60×270` right side display (`touch.right."0"`):
+
+```yaml
+touch:
+  right:
+    "0":
+      params:
+        color: "#0f172a"
+        textColor: "#f8fafc"
+        text: "POWER"
+        fontSize: 32
+        fontWeight: "bold"
+        textRotation: -90
+        textAlign: center
+        textBaseline: middle
+      states:
+        default: {}
+```
+
 ---
 
 ## Building, Testing & Packaging

@@ -17,6 +17,7 @@ var (
 	validFilters         = []string{"", "pressed", "released", "rotated", "touchmove"}
 	validTextAligns      = []string{"left", "center", "right"}
 	validTextBaselines   = []string{"top", "middle", "bottom"}
+	validFontWeights     = []string{"normal", "bold"}
 	validMinPressedModes = []string{"immediate", "delayed"}
 	validLevelDirections = []string{"", "bottom", "top", "left", "right"}
 	nodeIDRegex          = regexp.MustCompile(`^ns=\d+;[sibg]=.+$`)
@@ -24,6 +25,7 @@ var (
 	builtinButtonParams = []string{
 		"id", "key", "state", "width", "height", "min", "max", "x", "y",
 		"color", "text", "textColor", "textAlign", "textBaseline", "font",
+		"fontSize", "fontWeight", "textRotation",
 		"levelBar", "levelColor", "levelDirection", "levelText",
 		"value", "touchvalue", "minPressed", "minPressedMode", "moveLeft", "moveRight", "moveUp", "moveDown",
 		"nodeid", "type", "group", "filter", "blink", "vibrate", "profile",
@@ -349,6 +351,7 @@ func ValidateProfileData(profileData map[string]any, opts ValidateOptions) []Val
 				"",
 			)
 		}
+		validateTextFormattingParams(profParams, "parameters.", addIssue)
 		if mpm, exists := profParams["minPressedMode"]; exists && !sliceContains(validMinPressedModes, ToString(mpm)) {
 			addIssue(
 				"warning",
@@ -663,6 +666,7 @@ func validateButtonEntry(
 			`Use one of: "bottom", "top", "left", "right".`,
 		)
 	}
+	validateTextFormattingParams(params, pathPrefix+".params.", addIssue)
 
 	if img, exists := params["image"]; exists && ToString(img) != "" {
 		imgPath := filepath.Join(baseDir, ToString(img))
@@ -815,6 +819,7 @@ func validateButtonEntry(
 				`Use one of: "bottom", "top", "left", "right".`,
 			)
 		}
+		validateTextFormattingParams(state, statePath+".", addIssue)
 
 		if simg, exists := state["image"]; exists && ToString(simg) != "" {
 			imgPath := filepath.Join(baseDir, ToString(simg))
@@ -1144,6 +1149,57 @@ func formatValidationResult(issues []ValidationIssue, parsedAppConfig map[string
 		},
 		ParsedAppConfig: parsedAppConfig,
 		ParsedProfiles:  parsedProfiles,
+	}
+}
+
+// isValidTextRotation reports whether deg is one of the supported text rotation
+// angles (0, 90, -90, 180, 270).
+func isValidTextRotation(deg int) bool {
+	switch deg {
+	case 0, 90, -90, 180, 270:
+		return true
+	default:
+		return false
+	}
+}
+
+// validateTextFormattingParams checks optional fontSize, fontWeight, and
+// textRotation fields inside m and emits warnings through addIssue with paths
+// prefixed by prefix (e.g. "parameters." or "touch.right.0.params.").
+func validateTextFormattingParams(m map[string]any, prefix string, addIssue func(severity, path, message, suggestion string)) {
+	if m == nil {
+		return
+	}
+	if fs, exists := m["fontSize"]; exists && fs != nil && ToString(fs) != "" {
+		if v, ok := ToFloat(fs); !ok || v <= 0 || v > 200 {
+			addIssue(
+				"warning",
+				prefix+"fontSize",
+				fmt.Sprintf(`Invalid fontSize "%v". Must be a number > 0 and <= 200.`, fs),
+				`Use a positive pixel size between 1 and 200 (e.g. 28).`,
+			)
+		}
+	}
+	if fwRaw, exists := m["fontWeight"]; exists && fwRaw != nil {
+		fw := strings.ToLower(strings.TrimSpace(ToString(fwRaw)))
+		if fw != "" && !sliceContains(validFontWeights, fw) {
+			addIssue(
+				"warning",
+				prefix+"fontWeight",
+				fmt.Sprintf(`Invalid fontWeight "%s". Valid values are: normal, bold.`, ToString(fwRaw)),
+				`Use "normal" or "bold".`,
+			)
+		}
+	}
+	if trRaw, exists := m["textRotation"]; exists && trRaw != nil && ToString(trRaw) != "" {
+		if deg, ok := ToInt(trRaw); !ok || !isValidTextRotation(deg) {
+			addIssue(
+				"warning",
+				prefix+"textRotation",
+				fmt.Sprintf(`Invalid textRotation "%v". Valid rotations are: 0, 90, -90, 180, 270.`, trRaw),
+				`Use 0, 90, -90, 180, or 270.`,
+			)
+		}
 	}
 }
 

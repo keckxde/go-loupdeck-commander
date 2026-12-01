@@ -1016,6 +1016,69 @@
               </div>
             </div>
 
+            <div class="state-card">
+              <div class="state-card-header">
+                <strong>Text Formatting</strong>
+              </div>
+              <div class="form-grid" style="margin-bottom:0;">
+                <div class="field">
+                  <label for="btnParamFont">Font Spec (params.font)</label>
+                  <span id="btnParamFont-hint" class="hint">CSS-like font spec (e.g. bold 24px Arial)</span>
+                  <input type="text" id="btnParamFont" placeholder="bold 24px Arial" aria-describedby="btnParamFont-hint">
+                </div>
+
+                <div class="field">
+                  <label for="btnParamFontSize">Font Size (params.fontSize)</label>
+                  <span id="btnParamFontSize-hint" class="hint">Pixel size override (1 - 200 px)</span>
+                  <input type="number" id="btnParamFontSize" min="1" max="200" step="any" placeholder="28" aria-describedby="btnParamFontSize-hint">
+                </div>
+
+                <div class="field">
+                  <label for="btnParamFontWeight">Font Weight (params.fontWeight)</label>
+                  <span id="btnParamFontWeight-hint" class="hint">Overrides bold detection from Font Spec</span>
+                  <select id="btnParamFontWeight" aria-describedby="btnParamFontWeight-hint">
+                    <option value="">(Default)</option>
+                    <option value="normal">normal</option>
+                    <option value="bold">bold</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamTextRotation">Text Rotation (params.textRotation)</label>
+                  <span id="btnParamTextRotation-hint" class="hint">Rotate label (useful on 60×270 side displays)</span>
+                  <select id="btnParamTextRotation" aria-describedby="btnParamTextRotation-hint">
+                    <option value="">(Default: 0°)</option>
+                    <option value="0">0° (Horizontal)</option>
+                    <option value="-90">-90° (Bottom → Top)</option>
+                    <option value="90">90° (Top → Bottom)</option>
+                    <option value="180">180° (Inverted)</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamTextAlign">Text Align (params.textAlign)</label>
+                  <span id="btnParamTextAlign-hint" class="hint">Horizontal anchor relative to control</span>
+                  <select id="btnParamTextAlign" aria-describedby="btnParamTextAlign-hint">
+                    <option value="">(Default)</option>
+                    <option value="left">left</option>
+                    <option value="center">center</option>
+                    <option value="right">right</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamTextBaseline">Text Baseline (params.textBaseline)</label>
+                  <span id="btnParamTextBaseline-hint" class="hint">Vertical anchor relative to control</span>
+                  <select id="btnParamTextBaseline" aria-describedby="btnParamTextBaseline-hint">
+                    <option value="">(Default)</option>
+                    <option value="top">top</option>
+                    <option value="middle">middle</option>
+                    <option value="bottom">bottom</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             <div style="display:flex;align-items:center;justify-content:space-between;margin:0.9rem 0 0.5rem;">
               <h3 style="margin:0;font-size:0.88rem;">Configured States</h3>
               <button type="button" id="addStateBtn" class="btn btn-sm">+ Add State</button>
@@ -1567,6 +1630,12 @@
       const valueInput = document.getElementById('btnParamValue');
       const minInput = document.getElementById('btnParamMin');
       const maxInput = document.getElementById('btnParamMax');
+      const fontInput = document.getElementById('btnParamFont');
+      const fontSizeInput = document.getElementById('btnParamFontSize');
+      const fontWeightSelect = document.getElementById('btnParamFontWeight');
+      const textRotationSelect = document.getElementById('btnParamTextRotation');
+      const textAlignSelect = document.getElementById('btnParamTextAlign');
+      const textBaselineSelect = document.getElementById('btnParamTextBaseline');
 
       defaultInput.value = params.default ?? elemObj.default ?? '';
       typeSelect.value = params.type ?? elemObj.type ?? 'TOGGLE';
@@ -1583,6 +1652,12 @@
       valueInput.value = params.value ?? '';
       minInput.value = params.min ?? '';
       maxInput.value = params.max ?? '';
+      fontInput.value = params.font ?? '';
+      fontSizeInput.value = params.fontSize ?? '';
+      fontWeightSelect.value = params.fontWeight ?? '';
+      textRotationSelect.value = params.textRotation != null ? String(params.textRotation) : '';
+      textAlignSelect.value = params.textAlign ?? '';
+      textBaselineSelect.value = params.textBaseline ?? '';
 
       const bindParamChange = (inputEl, paramKey, isNumber = false) => {
         const handler = () => {
@@ -1643,6 +1718,12 @@
       bindParamChange(valueInput, 'value', true);
       bindParamChange(minInput, 'min', true);
       bindParamChange(maxInput, 'max', true);
+      bindParamChange(fontInput, 'font');
+      bindParamChange(fontSizeInput, 'fontSize', true);
+      bindParamChange(fontWeightSelect, 'fontWeight');
+      bindParamChange(textRotationSelect, 'textRotation', true);
+      bindParamChange(textAlignSelect, 'textAlign');
+      bindParamChange(textBaselineSelect, 'textBaseline');
 
       // Render states cards
       const container = document.getElementById('statesContainer');
