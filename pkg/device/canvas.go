@@ -205,6 +205,8 @@ type contextState struct {
 	TextAlign                string
 	TextBaseline             string
 	TextRotation             int
+	TextOutlineColor         string
+	TextOutlineWidth         int
 	GlobalCompositeOperation string
 }
 
@@ -221,7 +223,11 @@ type Context2D struct {
 	TextAlign    string
 	TextBaseline string
 	// TextRotation specifies clockwise text rotation in degrees (supported: 0, 90, -90, 180, 270).
-	TextRotation             int
+	TextRotation int
+	// TextOutlineColor specifies an optional #RRGGBB stroke/outline color drawn behind glyphs.
+	TextOutlineColor string
+	// TextOutlineWidth specifies an optional outline radius in pixels (0..5; defaults to 1 when TextOutlineColor is set and <= 0).
+	TextOutlineWidth         int
 	GlobalCompositeOperation string
 	stack                    []contextState
 }
@@ -236,6 +242,8 @@ func (ctx *Context2D) Save() {
 		TextAlign:                ctx.TextAlign,
 		TextBaseline:             ctx.TextBaseline,
 		TextRotation:             ctx.TextRotation,
+		TextOutlineColor:         ctx.TextOutlineColor,
+		TextOutlineWidth:         ctx.TextOutlineWidth,
 		GlobalCompositeOperation: ctx.GlobalCompositeOperation,
 	})
 }
@@ -255,6 +263,8 @@ func (ctx *Context2D) Restore() {
 	ctx.TextAlign = top.TextAlign
 	ctx.TextBaseline = top.TextBaseline
 	ctx.TextRotation = top.TextRotation
+	ctx.TextOutlineColor = top.TextOutlineColor
+	ctx.TextOutlineWidth = top.TextOutlineWidth
 	ctx.GlobalCompositeOperation = top.GlobalCompositeOperation
 }
 
@@ -268,6 +278,53 @@ func (ctx *Context2D) FillRect(x, y, width, height float64) {
 		return
 	}
 	draw.Draw(ctx.Canvas.Img, rect, &image.Uniform{C: col}, image.Point{}, draw.Src)
+}
+
+// StrokeRect draws a rectangular border of thickness strokeWidth inside
+// (x, y, width, height) using the current FillStyle color, clipped to the Canvas bounds.
+func (ctx *Context2D) StrokeRect(x, y, width, height float64, strokeWidth int) {
+	if strokeWidth <= 0 || width <= 0 || height <= 0 {
+		return
+	}
+	r, g, b := config.ColorToRGBBytes(ctx.FillStyle)
+	col := color.RGBA{R: r, G: g, B: b, A: 255}
+	bounds := ctx.Canvas.Img.Bounds()
+	x1, y1 := int(x), int(y)
+	x2, y2 := int(x+width), int(y+height)
+	if x2 <= x1 || y2 <= y1 {
+		return
+	}
+
+	topBottomY := y1 + strokeWidth
+	if topBottomY > y2 {
+		topBottomY = y2
+	}
+	bottomTopY := y2 - strokeWidth
+	if bottomTopY < y1 {
+		bottomTopY = y1
+	}
+	leftRightX := x1 + strokeWidth
+	if leftRightX > x2 {
+		leftRightX = x2
+	}
+	rightLeftX := x2 - strokeWidth
+	if rightLeftX < x1 {
+		rightLeftX = x1
+	}
+
+	strips := []image.Rectangle{
+		image.Rect(x1, y1, x2, topBottomY),
+		image.Rect(x1, bottomTopY, x2, y2),
+		image.Rect(x1, y1, leftRightX, y2),
+		image.Rect(rightLeftX, y1, x2, y2),
+	}
+	src := &image.Uniform{C: col}
+	for _, strip := range strips {
+		rect := strip.Intersect(bounds)
+		if !rect.Empty() {
+			draw.Draw(ctx.Canvas.Img, rect, src, image.Point{}, draw.Src)
+		}
+	}
 }
 
 // DrawImage scales src to (dw, dh) using bilinear interpolation (caching the
@@ -336,8 +393,40 @@ func rotateRGBA(src *image.RGBA, rot int) *image.RGBA {
 	return dst
 }
 
+// drawStringWithOutline renders text onto dst at (x, y), optionally drawing an
+// outline behind glyphs at all circular integer offsets within outlineWidth.
+func drawStringWithOutline(dst *image.RGBA, face font.Face, text string, x, y int, fillCol color.RGBA, outlineCol *color.RGBA, outlineWidth int) {
+	if outlineCol != nil && outlineWidth > 0 {
+		outlineSrc := image.NewUniform(*outlineCol)
+		r2 := outlineWidth * outlineWidth
+		for dy := -outlineWidth; dy <= outlineWidth; dy++ {
+			for dx := -outlineWidth; dx <= outlineWidth; dx++ {
+				if dx == 0 && dy == 0 {
+					continue
+				}
+				if dx*dx+dy*dy <= r2 {
+					d := &font.Drawer{
+						Dst:  dst,
+						Src:  outlineSrc,
+						Face: face,
+						Dot:  fixed.P(x+dx, y+dy),
+					}
+					d.DrawString(text)
+				}
+			}
+		}
+	}
+	d := &font.Drawer{
+		Dst:  dst,
+		Src:  image.NewUniform(fillCol),
+		Face: face,
+		Dot:  fixed.P(x, y),
+	}
+	d.DrawString(text)
+}
+
 // FillText renders text at (x, y) using the current Font, FontSize, FontWeight,
-// FillStyle, TextAlign, TextBaseline, and TextRotation properties.
+// FillStyle, TextAlign, TextBaseline, TextRotation, and TextOutline* properties.
 func (ctx *Context2D) FillText(text string, x, y float64) {
 	if text == "" {
 		return
@@ -386,6 +475,22 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 	r, g, b := config.ColorToRGBBytes(ctx.FillStyle)
 	col := color.RGBA{R: r, G: g, B: b, A: 255}
 
+	var outlineCol *color.RGBA
+	outlineWidth := ctx.TextOutlineWidth
+	if outlineWidth > 5 {
+		outlineWidth = 5
+	} else if outlineWidth < 0 {
+		outlineWidth = 0
+	}
+	if strings.TrimSpace(ctx.TextOutlineColor) != "" {
+		or, og, ob := config.ColorToRGBBytes(ctx.TextOutlineColor)
+		oc := color.RGBA{R: or, G: og, B: ob, A: 255}
+		outlineCol = &oc
+		if outlineWidth <= 0 {
+			outlineWidth = 1
+		}
+	}
+
 	lines := strings.Split(text, "\n")
 	metrics := face.Metrics()
 	ascent := float64(metrics.Ascent.Round())
@@ -394,7 +499,6 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 	totalHeight := float64(len(lines)-1) * lineHeight
 
 	align := strings.ToLower(ctx.TextAlign)
-	srcUniform := image.NewUniform(col)
 
 	rot := ((ctx.TextRotation % 360) + 360) % 360
 	if rot == 90 || rot == 180 || rot == 270 {
@@ -413,6 +517,9 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 		}
 
 		pad := 2
+		if outlineCol != nil && outlineWidth > 0 {
+			pad += outlineWidth
+		}
 		bufW := int(math.Ceil(maxLineW)) + 2*pad
 		bufH := int(math.Ceil(ascent+descent+float64(len(lines)-1)*lineHeight)) + 2*pad
 		if bufW <= 0 || bufH <= 0 {
@@ -433,13 +540,7 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 				drawX = float64(bufW) - float64(pad) - lw
 			}
 			drawY := float64(pad) + ascent + float64(i)*lineHeight
-			d := &font.Drawer{
-				Dst:  tmp,
-				Src:  srcUniform,
-				Face: face,
-				Dot:  fixed.P(int(math.Round(drawX)), int(math.Round(drawY))),
-			}
-			d.DrawString(line)
+			drawStringWithOutline(tmp, face, line, int(math.Round(drawX)), int(math.Round(drawY)), col, outlineCol, outlineWidth)
 		}
 
 		rotImg := rotateRGBA(tmp, rot)
@@ -492,12 +593,6 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 			drawX = x - textWidth
 		}
 		drawY := startY + float64(i)*lineHeight
-		d := &font.Drawer{
-			Dst:  ctx.Canvas.Img,
-			Src:  srcUniform,
-			Face: face,
-			Dot:  fixed.P(int(drawX), int(drawY)),
-		}
-		d.DrawString(line)
+		drawStringWithOutline(ctx.Canvas.Img, face, line, int(drawX), int(drawY), col, outlineCol, outlineWidth)
 	}
 }

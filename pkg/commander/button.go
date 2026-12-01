@@ -544,6 +544,14 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 		ctx.FontSize = config.ToFloatDefault(params["fontSize"], 0)
 		ctx.FontWeight = config.ToString(params["fontWeight"])
 		ctx.TextRotation = config.ToIntDefault(params["textRotation"], 0)
+		outlineColor := strings.TrimSpace(config.ToString(params["textOutlineColor"]))
+		if outlineColor != "" && config.IsValidHexColor(outlineColor) {
+			ctx.TextOutlineColor = outlineColor
+			ctx.TextOutlineWidth = config.ToIntDefault(params["textOutlineWidth"], 0)
+		} else {
+			ctx.TextOutlineColor = ""
+			ctx.TextOutlineWidth = 0
+		}
 		textAlign := config.ToString(params["textAlign"])
 		textBaseline := config.ToString(params["textBaseline"])
 		ctx.TextAlign = textAlign
@@ -570,6 +578,8 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 			ty += h - 12.0
 			ctx.TextBaseline = "bottom"
 		}
+		tx += config.ToFloatDefault(params["textOffsetX"], 0)
+		ty += config.ToFloatDefault(params["textOffsetY"], 0)
 		ctx.FillText(dynamicText, tx, ty)
 	}
 
@@ -581,6 +591,8 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 			ctx.FontSize = 0
 			ctx.FontWeight = ""
 			ctx.TextRotation = 0
+			ctx.TextOutlineColor = ""
+			ctx.TextOutlineWidth = 0
 			ctx.TextAlign = "center"
 			ty := y + h - 10.0
 			ctx.TextBaseline = "bottom"
@@ -589,6 +601,15 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 				ctx.TextBaseline = "top"
 			}
 			ctx.FillText(dynamicLevelText, x+w/2.0, ty)
+		}
+	}
+
+	borderColor := strings.TrimSpace(config.ToString(params["borderColor"]))
+	if borderColor != "" && config.IsValidHexColor(borderColor) {
+		bw := config.ToIntDefault(params["borderWidth"], 2)
+		if bw > 0 {
+			ctx.FillStyle = borderColor
+			ctx.StrokeRect(x, y, w, h, bw)
 		}
 	}
 }

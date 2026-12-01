@@ -196,6 +196,11 @@ func CalcDelta(data, delta, minVal, maxVal float64) float64 {
 	return res
 }
 
+// IsValidHexColor reports whether colorStr is a valid 6-digit hex color (#RRGGBB).
+func IsValidHexColor(colorStr string) bool {
+	return hexColorRegex.MatchString(strings.TrimSpace(colorStr))
+}
+
 // ColorToRGB parses a 6-digit hex color (#RRGGBB) into [3]int{r, g, b},
 // returning [3]int{0, 0, 0} if colorAsHex does not match #RRGGBB.
 func ColorToRGB(colorAsHex string) [3]int {

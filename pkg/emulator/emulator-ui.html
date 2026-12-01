@@ -1076,6 +1076,87 @@
                     <option value="bottom">bottom</option>
                   </select>
                 </div>
+
+                <div class="field">
+                  <label for="btnParamTextColor">Text Color (params.textColor)</label>
+                  <span id="btnParamTextColor-hint" class="hint">6-digit hex color (#RRGGBB)</span>
+                  <div class="color-input-group">
+                    <input type="color" id="btnParamTextColorPicker" value="#ffffff" aria-label="Pick text color">
+                    <input
+                      type="text"
+                      id="btnParamTextColor"
+                      pattern="#[0-9a-fA-F]{6}"
+                      placeholder="#ffffff"
+                      aria-describedby="btnParamTextColor-hint"
+                      aria-errormessage="btnParamTextColor-err"
+                    >
+                  </div>
+                  <div id="btnParamTextColor-err" class="error-msg">
+                    <span aria-hidden="true">❌</span> Use #RRGGBB hex format
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamTextOutlineColor">Text Outline Color (params.textOutlineColor)</label>
+                  <span id="btnParamTextOutlineColor-hint" class="hint">Optional #RRGGBB stroke behind glyphs</span>
+                  <div class="color-input-group">
+                    <input type="color" id="btnParamTextOutlineColorPicker" value="#000000" aria-label="Pick text outline color">
+                    <input
+                      type="text"
+                      id="btnParamTextOutlineColor"
+                      pattern="#[0-9a-fA-F]{6}"
+                      placeholder="#000000"
+                      aria-describedby="btnParamTextOutlineColor-hint"
+                      aria-errormessage="btnParamTextOutlineColor-err"
+                    >
+                  </div>
+                  <div id="btnParamTextOutlineColor-err" class="error-msg">
+                    <span aria-hidden="true">❌</span> Use #RRGGBB hex format
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamTextOutlineWidth">Text Outline Width (params.textOutlineWidth)</label>
+                  <span id="btnParamTextOutlineWidth-hint" class="hint">Outline radius in pixels (0 - 5)</span>
+                  <input type="number" id="btnParamTextOutlineWidth" min="0" max="5" step="1" placeholder="1" aria-describedby="btnParamTextOutlineWidth-hint">
+                </div>
+
+                <div class="field">
+                  <label for="btnParamTextOffsetX">Text Offset X (params.textOffsetX)</label>
+                  <span id="btnParamTextOffsetX-hint" class="hint">Horizontal pixel offset for label</span>
+                  <input type="number" id="btnParamTextOffsetX" step="any" placeholder="0" aria-describedby="btnParamTextOffsetX-hint">
+                </div>
+
+                <div class="field">
+                  <label for="btnParamTextOffsetY">Text Offset Y (params.textOffsetY)</label>
+                  <span id="btnParamTextOffsetY-hint" class="hint">Vertical pixel offset for label</span>
+                  <input type="number" id="btnParamTextOffsetY" step="any" placeholder="0" aria-describedby="btnParamTextOffsetY-hint">
+                </div>
+
+                <div class="field">
+                  <label for="btnParamBorderColor">Border Color (params.borderColor)</label>
+                  <span id="btnParamBorderColor-hint" class="hint">Optional #RRGGBB border around tile</span>
+                  <div class="color-input-group">
+                    <input type="color" id="btnParamBorderColorPicker" value="#ffffff" aria-label="Pick border color">
+                    <input
+                      type="text"
+                      id="btnParamBorderColor"
+                      pattern="#[0-9a-fA-F]{6}"
+                      placeholder="#ffffff"
+                      aria-describedby="btnParamBorderColor-hint"
+                      aria-errormessage="btnParamBorderColor-err"
+                    >
+                  </div>
+                  <div id="btnParamBorderColor-err" class="error-msg">
+                    <span aria-hidden="true">❌</span> Use #RRGGBB hex format
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamBorderWidth">Border Width (params.borderWidth)</label>
+                  <span id="btnParamBorderWidth-hint" class="hint">Border thickness in pixels (0 - 10)</span>
+                  <input type="number" id="btnParamBorderWidth" min="0" max="10" step="1" placeholder="2" aria-describedby="btnParamBorderWidth-hint">
+                </div>
               </div>
             </div>
 
@@ -1636,6 +1717,16 @@
       const textRotationSelect = document.getElementById('btnParamTextRotation');
       const textAlignSelect = document.getElementById('btnParamTextAlign');
       const textBaselineSelect = document.getElementById('btnParamTextBaseline');
+      const textColorPicker = document.getElementById('btnParamTextColorPicker');
+      const textColorInput = document.getElementById('btnParamTextColor');
+      const textOutlineColorPicker = document.getElementById('btnParamTextOutlineColorPicker');
+      const textOutlineColorInput = document.getElementById('btnParamTextOutlineColor');
+      const textOutlineWidthInput = document.getElementById('btnParamTextOutlineWidth');
+      const textOffsetXInput = document.getElementById('btnParamTextOffsetX');
+      const textOffsetYInput = document.getElementById('btnParamTextOffsetY');
+      const borderColorPicker = document.getElementById('btnParamBorderColorPicker');
+      const borderColorInput = document.getElementById('btnParamBorderColor');
+      const borderWidthInput = document.getElementById('btnParamBorderWidth');
 
       defaultInput.value = params.default ?? elemObj.default ?? '';
       typeSelect.value = params.type ?? elemObj.type ?? 'TOGGLE';
@@ -1658,6 +1749,16 @@
       textRotationSelect.value = params.textRotation != null ? String(params.textRotation) : '';
       textAlignSelect.value = params.textAlign ?? '';
       textBaselineSelect.value = params.textBaseline ?? '';
+      textColorInput.value = params.textColor ?? '';
+      textColorPicker.value = /^#[0-9a-fA-F]{6}$/.test(params.textColor || '') ? params.textColor : '#ffffff';
+      textOutlineColorInput.value = params.textOutlineColor ?? '';
+      textOutlineColorPicker.value = /^#[0-9a-fA-F]{6}$/.test(params.textOutlineColor || '') ? params.textOutlineColor : '#000000';
+      textOutlineWidthInput.value = params.textOutlineWidth ?? '';
+      textOffsetXInput.value = params.textOffsetX ?? '';
+      textOffsetYInput.value = params.textOffsetY ?? '';
+      borderColorInput.value = params.borderColor ?? '';
+      borderColorPicker.value = /^#[0-9a-fA-F]{6}$/.test(params.borderColor || '') ? params.borderColor : '#ffffff';
+      borderWidthInput.value = params.borderWidth ?? '';
 
       const bindParamChange = (inputEl, paramKey, isNumber = false) => {
         const handler = () => {
@@ -1724,6 +1825,33 @@
       bindParamChange(textRotationSelect, 'textRotation', true);
       bindParamChange(textAlignSelect, 'textAlign');
       bindParamChange(textBaselineSelect, 'textBaseline');
+
+      const bindColorParam = (pickerEl, textEl, paramKey) => {
+        pickerEl.oninput = () => {
+          if (!elemObj.params) elemObj.params = {};
+          textEl.value = pickerEl.value;
+          elemObj.params[paramKey] = pickerEl.value;
+        };
+        textEl.oninput = () => {
+          if (!elemObj.params) elemObj.params = {};
+          const raw = textEl.value.trim();
+          if (raw === '') {
+            delete elemObj.params[paramKey];
+          } else {
+            elemObj.params[paramKey] = raw;
+            if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+              pickerEl.value = raw;
+            }
+          }
+        };
+      };
+      bindColorParam(textColorPicker, textColorInput, 'textColor');
+      bindColorParam(textOutlineColorPicker, textOutlineColorInput, 'textOutlineColor');
+      bindParamChange(textOutlineWidthInput, 'textOutlineWidth', true);
+      bindParamChange(textOffsetXInput, 'textOffsetX', true);
+      bindParamChange(textOffsetYInput, 'textOffsetY', true);
+      bindColorParam(borderColorPicker, borderColorInput, 'borderColor');
+      bindParamChange(borderWidthInput, 'borderWidth', true);
 
       // Render states cards
       const container = document.getElementById('statesContainer');

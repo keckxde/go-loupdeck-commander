@@ -26,6 +26,7 @@ var (
 		"id", "key", "state", "width", "height", "min", "max", "x", "y",
 		"color", "text", "textColor", "textAlign", "textBaseline", "font",
 		"fontSize", "fontWeight", "textRotation",
+		"textOutlineColor", "textOutlineWidth", "textOffsetX", "textOffsetY", "borderColor", "borderWidth",
 		"levelBar", "levelColor", "levelDirection", "levelText",
 		"value", "touchvalue", "minPressed", "minPressedMode", "moveLeft", "moveRight", "moveUp", "moveDown",
 		"nodeid", "type", "group", "filter", "blink", "vibrate", "profile",
@@ -1163,8 +1164,9 @@ func isValidTextRotation(deg int) bool {
 	}
 }
 
-// validateTextFormattingParams checks optional fontSize, fontWeight, and
-// textRotation fields inside m and emits warnings through addIssue with paths
+// validateTextFormattingParams checks optional fontSize, fontWeight, textRotation,
+// textOutlineColor, textOutlineWidth, textOffsetX, textOffsetY, borderColor, and
+// borderWidth fields inside m and emits warnings through addIssue with paths
 // prefixed by prefix (e.g. "parameters." or "touch.right.0.params.").
 func validateTextFormattingParams(m map[string]any, prefix string, addIssue func(severity, path, message, suggestion string)) {
 	if m == nil {
@@ -1198,6 +1200,66 @@ func validateTextFormattingParams(m map[string]any, prefix string, addIssue func
 				prefix+"textRotation",
 				fmt.Sprintf(`Invalid textRotation "%v". Valid rotations are: 0, 90, -90, 180, 270.`, trRaw),
 				`Use 0, 90, -90, 180, or 270.`,
+			)
+		}
+	}
+	if toc, exists := m["textOutlineColor"]; exists && toc != nil && ToString(toc) != "" {
+		if !hexColorRegex.MatchString(ToString(toc)) {
+			addIssue(
+				"warning",
+				prefix+"textOutlineColor",
+				fmt.Sprintf(`textOutlineColor "%s" is not a 6-digit hex color (#RRGGBB).`, ToString(toc)),
+				`Use 6-digit hex format like "#000000".`,
+			)
+		}
+	}
+	if tow, exists := m["textOutlineWidth"]; exists && tow != nil && ToString(tow) != "" {
+		if w, ok := ToInt(tow); !ok || w < 0 || w > 5 {
+			addIssue(
+				"warning",
+				prefix+"textOutlineWidth",
+				fmt.Sprintf(`Invalid textOutlineWidth "%v". Must be an integer between 0 and 5.`, tow),
+				`Use an integer between 0 and 5 (e.g. 1 or 2).`,
+			)
+		}
+	}
+	if tox, exists := m["textOffsetX"]; exists && tox != nil && ToString(tox) != "" {
+		if _, ok := ToFloat(tox); !ok {
+			addIssue(
+				"warning",
+				prefix+"textOffsetX",
+				fmt.Sprintf(`Invalid textOffsetX "%v". Must be a numeric pixel offset.`, tox),
+				`Use a number like -4 or 6.`,
+			)
+		}
+	}
+	if toy, exists := m["textOffsetY"]; exists && toy != nil && ToString(toy) != "" {
+		if _, ok := ToFloat(toy); !ok {
+			addIssue(
+				"warning",
+				prefix+"textOffsetY",
+				fmt.Sprintf(`Invalid textOffsetY "%v". Must be a numeric pixel offset.`, toy),
+				`Use a number like -4 or 6.`,
+			)
+		}
+	}
+	if bc, exists := m["borderColor"]; exists && bc != nil && ToString(bc) != "" {
+		if !hexColorRegex.MatchString(ToString(bc)) {
+			addIssue(
+				"warning",
+				prefix+"borderColor",
+				fmt.Sprintf(`borderColor "%s" is not a 6-digit hex color (#RRGGBB).`, ToString(bc)),
+				`Use 6-digit hex format like "#ffffff".`,
+			)
+		}
+	}
+	if bw, exists := m["borderWidth"]; exists && bw != nil && ToString(bw) != "" {
+		if w, ok := ToInt(bw); !ok || w < 0 || w > 10 {
+			addIssue(
+				"warning",
+				prefix+"borderWidth",
+				fmt.Sprintf(`Invalid borderWidth "%v". Must be an integer between 0 and 10.`, bw),
+				`Use an integer between 0 and 10 (e.g. 2).`,
 			)
 		}
 	}

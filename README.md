@@ -203,9 +203,9 @@ touch:
         default: {}
 ```
 
-### Enhanced Text Formatting (`fontSize`, `fontWeight`, `textRotation`)
+### Enhanced Text Formatting (`fontSize`, `fontWeight`, `textRotation`, Outlines, Offsets & Borders)
 
-Touchscreen tiles and side-strip displays (`touch.center`, `touch.left`, `touch.right`) support explicit typography and rotation overrides in `params`, `states.<key>`, or profile `parameters`:
+Touchscreen tiles and side-strip displays (`touch.center`, `touch.left`, `touch.right`) support explicit typography, outline, positioning, and border overrides in `params`, `states.<key>`, or profile `parameters`:
 
 - `font`: CSS-like font string (e.g. `"bold 24px Arial"`)
 - `fontSize`: Numeric pixel size override (`> 0` and `<= 200`); takes precedence over the pixel size parsed from `font`
@@ -213,6 +213,11 @@ Touchscreen tiles and side-strip displays (`touch.center`, `touch.left`, `touch.
 - `textRotation`: Text rotation in degrees — `0` (horizontal, default), `-90` (bottom → top), `90` (top → bottom), `180` (inverted), or `270` (equivalent to `-90`)
 - `textAlign`: `"left"`, `"center"`, or `"right"`
 - `textBaseline`: `"top"`, `"middle"`, or `"bottom"`
+- `textOutlineColor`: Optional `#RRGGBB` stroke/outline color drawn behind glyphs
+- `textOutlineWidth`: Optional outline radius in pixels (`0..5`; defaults to `1` when `textOutlineColor` is set and width is `<= 0`)
+- `textOffsetX` / `textOffsetY`: Optional numeric pixel offsets added to the computed text anchor `(x, y)`
+- `borderColor`: Optional `#RRGGBB` rectangular border color drawn inside the control bounds
+- `borderWidth`: Optional border thickness in pixels (`0..10`; defaults to `2` when `borderColor` is set)
 
 Example vertical rotated banner on the `60×270` right side display (`touch.right."0"`):
 

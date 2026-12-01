@@ -1206,3 +1206,100 @@ func TestButtonDrawRotatedAndFormattedSideDisplay(t *testing.T) {
 		t.Fatalf("expected centered Y near 135, got %.1f", centerY)
 	}
 }
+
+// TestButtonDrawOutlineOffsetsAndBorder verifies Button.Draw support for
+// textOutlineColor/textOutlineWidth, textOffsetX/textOffsetY, and
+// borderColor/borderWidth, while keeping levelText un-outlined.
+func TestButtonDrawOutlineOffsetsAndBorder(t *testing.T) {
+	bgCol := color.RGBA{R: 0x11, G: 0x22, B: 0x33, A: 255}
+	outlineCol := color.RGBA{R: 0x00, G: 0x00, B: 0x00, A: 255}
+	fillCol := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 255}
+	borderCol := color.RGBA{R: 0xff, G: 0xaa, B: 0x00, A: 255}
+
+	// Render baseline button without offsets to compare bounding box shift
+	baseData := map[string]any{
+		"params": map[string]any{
+			"color":        "#112233",
+			"textColor":    "#ffffff",
+			"text":         "OK",
+			"fontSize":     20.0,
+			"fontWeight":   "bold",
+			"textAlign":    "center",
+			"textBaseline": "middle",
+		},
+		"states": map[string]any{"default": map[string]any{}},
+	}
+	baseBtn := commander.NewButton("c-0", 90, 90, baseData, "0", nil, 0, 0, nil)
+	baseCanvas := device.NewCanvas(90, 90)
+	baseBtn.Draw(0, 0, baseCanvas.GetContext2D())
+
+	// Render button with outline, offsets, and border
+	styledData := map[string]any{
+		"params": map[string]any{
+			"color":            "#112233",
+			"textColor":        "#ffffff",
+			"text":             "OK",
+			"fontSize":         20.0,
+			"fontWeight":       "bold",
+			"textAlign":        "center",
+			"textBaseline":     "middle",
+			"textOutlineColor": "#000000",
+			"textOutlineWidth": 2,
+			"textOffsetX":      10.0,
+			"textOffsetY":      -12.0,
+			"borderColor":      "#ffaa00",
+			"borderWidth":      2,
+			"levelBar":         true,
+			"levelColor":       "#112233",
+			"levelText":        "50%",
+		},
+		"states": map[string]any{"default": map[string]any{}},
+	}
+	styledBtn := commander.NewButton("c-1", 90, 90, styledData, "0", nil, 0, 0, nil)
+	styledCanvas := device.NewCanvas(90, 90)
+	styledBtn.Draw(0, 0, styledCanvas.GetContext2D())
+
+	// Check border pixels on outer 2px ring and interior not overwritten by border
+	for _, pt := range [][2]int{{0, 0}, {1, 1}, {88, 88}, {89, 89}, {45, 0}, {0, 45}} {
+		if got := styledCanvas.Img.RGBAAt(pt[0], pt[1]); got != borderCol {
+			t.Fatalf("expected border pixel %v == %+v, got %+v", pt, borderCol, got)
+		}
+	}
+	if got := styledCanvas.Img.RGBAAt(2, 2); got != bgCol {
+		t.Fatalf("expected pixel (2,2) inside border to be bg %+v, got %+v", bgCol, got)
+	}
+
+	// Check text outline pixels are present in upper half (around y=33) and shifted right+up
+	avgCenter := func(img *image.RGBA, yMin, yMax int, target color.RGBA) (float64, float64, int) {
+		sumX, sumY, cnt := 0, 0, 0
+		for y := yMin; y < yMax; y++ {
+			for x := 3; x < 87; x++ {
+				if img.RGBAAt(x, y) == target {
+					sumX += x
+					sumY += y
+					cnt++
+				}
+			}
+		}
+		if cnt == 0 {
+			return 0, 0, 0
+		}
+		return float64(sumX) / float64(cnt), float64(sumY) / float64(cnt), cnt
+	}
+
+	bx, by, bCnt := avgCenter(baseCanvas.Img, 3, 87, fillCol)
+	sx, sy, sCnt := avgCenter(styledCanvas.Img, 3, 60, fillCol)
+	_, _, outlineCnt := avgCenter(styledCanvas.Img, 3, 60, outlineCol)
+	if bCnt == 0 || sCnt == 0 || outlineCnt == 0 {
+		t.Fatalf("expected non-zero fill/outline pixels: base=%d styled=%d outline=%d", bCnt, sCnt, outlineCnt)
+	}
+	if sx <= bx+5 || sy >= by-5 {
+		t.Fatalf("expected textOffsetX=10,textOffsetY=-12 to shift center right and up: base=(%.1f,%.1f) styled=(%.1f,%.1f)", bx, by, sx, sy)
+	}
+
+	// Ensure levelText at bottom (y in [65, 87)) has white text without black outline
+	_, _, levelOutlineCnt := avgCenter(styledCanvas.Img, 65, 87, outlineCol)
+	if levelOutlineCnt != 0 {
+		t.Fatalf("expected levelText to reset TextOutlineColor/Width, found %d outline pixels", levelOutlineCnt)
+	}
+}

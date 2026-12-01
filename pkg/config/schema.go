@@ -142,10 +142,16 @@ type ControlParamsSpec struct {
 	TextAlign      string         `yaml:"textAlign,omitempty"      json:"textAlign,omitempty"`
 	TextBaseline   string         `yaml:"textBaseline,omitempty"   json:"textBaseline,omitempty"`
 	Font           string         `yaml:"font,omitempty"           json:"font,omitempty"`
-	FontSize       *float64       `yaml:"fontSize,omitempty"       json:"fontSize,omitempty"`
-	FontWeight     string         `yaml:"fontWeight,omitempty"     json:"fontWeight,omitempty"`
-	TextRotation   *int           `yaml:"textRotation,omitempty"   json:"textRotation,omitempty"`
-	Image          string         `yaml:"image,omitempty"          json:"image,omitempty"`
+	FontSize         *float64       `yaml:"fontSize,omitempty"         json:"fontSize,omitempty"`
+	FontWeight       string         `yaml:"fontWeight,omitempty"       json:"fontWeight,omitempty"`
+	TextRotation     *int           `yaml:"textRotation,omitempty"     json:"textRotation,omitempty"`
+	TextOutlineColor string         `yaml:"textOutlineColor,omitempty" json:"textOutlineColor,omitempty"`
+	TextOutlineWidth *int           `yaml:"textOutlineWidth,omitempty" json:"textOutlineWidth,omitempty"`
+	TextOffsetX      *float64       `yaml:"textOffsetX,omitempty"      json:"textOffsetX,omitempty"`
+	TextOffsetY      *float64       `yaml:"textOffsetY,omitempty"      json:"textOffsetY,omitempty"`
+	BorderColor      string         `yaml:"borderColor,omitempty"      json:"borderColor,omitempty"`
+	BorderWidth      *int           `yaml:"borderWidth,omitempty"      json:"borderWidth,omitempty"`
+	Image            string         `yaml:"image,omitempty"            json:"image,omitempty"`
 	LevelBar       any            `yaml:"levelBar,omitempty"       json:"levelBar,omitempty"`
 	LevelColor     string         `yaml:"levelColor,omitempty"     json:"levelColor,omitempty"`
 	LevelDirection string         `yaml:"levelDirection,omitempty" json:"levelDirection,omitempty"`
@@ -213,6 +219,24 @@ func (c *ControlParamsSpec) ToMap() map[string]any {
 	}
 	if c.TextRotation != nil {
 		out["textRotation"] = *c.TextRotation
+	}
+	if c.TextOutlineColor != "" {
+		out["textOutlineColor"] = c.TextOutlineColor
+	}
+	if c.TextOutlineWidth != nil {
+		out["textOutlineWidth"] = *c.TextOutlineWidth
+	}
+	if c.TextOffsetX != nil {
+		out["textOffsetX"] = *c.TextOffsetX
+	}
+	if c.TextOffsetY != nil {
+		out["textOffsetY"] = *c.TextOffsetY
+	}
+	if c.BorderColor != "" {
+		out["borderColor"] = c.BorderColor
+	}
+	if c.BorderWidth != nil {
+		out["borderWidth"] = *c.BorderWidth
 	}
 	if c.Image != "" {
 		out["image"] = c.Image
@@ -633,6 +657,18 @@ func (p *ControlParamsSpec) Validate(path string) error {
 	}
 	if p.TextRotation != nil && !isValidTextRotation(*p.TextRotation) {
 		return fmt.Errorf("%s.textRotation: invalid text rotation %d (allowed: 0, 90, -90, 180, 270)", path, *p.TextRotation)
+	}
+	if p.TextOutlineColor != "" && !hexColorRegex.MatchString(p.TextOutlineColor) {
+		return fmt.Errorf("%s.textOutlineColor: invalid hex color %q (expected #RRGGBB)", path, p.TextOutlineColor)
+	}
+	if p.TextOutlineWidth != nil && (*p.TextOutlineWidth < 0 || *p.TextOutlineWidth > 5) {
+		return fmt.Errorf("%s.textOutlineWidth: must be between 0 and 5 (got %d)", path, *p.TextOutlineWidth)
+	}
+	if p.BorderColor != "" && !hexColorRegex.MatchString(p.BorderColor) {
+		return fmt.Errorf("%s.borderColor: invalid hex color %q (expected #RRGGBB)", path, p.BorderColor)
+	}
+	if p.BorderWidth != nil && (*p.BorderWidth < 0 || *p.BorderWidth > 10) {
+		return fmt.Errorf("%s.borderWidth: must be between 0 and 10 (got %d)", path, *p.BorderWidth)
 	}
 	if p.MinPressedMode != "" && !sliceContains(validMinPressedModes, p.MinPressedMode) {
 		return fmt.Errorf("%s.minPressedMode: invalid mode %q (allowed: immediate, delayed)", path, p.MinPressedMode)

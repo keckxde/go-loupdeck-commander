@@ -444,3 +444,166 @@ touch:
 		})
 	}
 }
+
+// TestExtendedCenterButtonFormattingValidation verifies schema decoding, ToMap,
+// schema validation, and ValidateProfileData warnings for textOutlineColor,
+// textOutlineWidth, textOffsetX, textOffsetY, borderColor, and borderWidth.
+func TestExtendedCenterButtonFormattingValidation(t *testing.T) {
+	validYAML := `
+profile: "ExtendedFormatTest"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        text: "BTN"
+        textOutlineColor: "#000000"
+        textOutlineWidth: 2
+        textOffsetX: -4
+        textOffsetY: 6.5
+        borderColor: "#ffffff"
+        borderWidth: 3
+      states:
+        default: {}
+`
+	doc, err := ParseTypedProfileBytes([]byte(validYAML))
+	if err != nil {
+		t.Fatalf("expected valid extended formatting profile, got error: %v", err)
+	}
+	ctrl := doc.Touch.Center["0"]
+	if ctrl == nil || ctrl.Params == nil {
+		t.Fatalf("expected touch.center.0 params to be populated")
+	}
+	m := ctrl.Params.ToMap()
+	if m["textOutlineColor"] != "#000000" || m["textOutlineWidth"] != 2 ||
+		m["textOffsetX"] != float64(-4) || m["textOffsetY"] != 6.5 ||
+		m["borderColor"] != "#ffffff" || m["borderWidth"] != 3 {
+		t.Fatalf("unexpected ToMap() output for extended formatting fields: %+v", m)
+	}
+
+	validPath := filepath.Join(t.TempDir(), "valid-ext.yaml")
+	if err := os.WriteFile(validPath, []byte(validYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parsedMap, err := ParseConfigFileSafe(validPath)
+	if err != nil {
+		t.Fatalf("ParseConfigFileSafe failed: %v", err)
+	}
+	issues := ValidateProfileData(parsedMap, ValidateOptions{FileName: "profile.yaml"})
+	for _, iss := range issues {
+		for _, fld := range []string{"textOutlineColor", "textOutlineWidth", "textOffsetX", "textOffsetY", "borderColor", "borderWidth"} {
+			if strings.Contains(iss.Path, fld) {
+				t.Fatalf("unexpected validation issue for valid extended formatting: %+v", iss)
+			}
+		}
+	}
+
+	invalidCases := []struct {
+		name      string
+		yaml      string
+		wantErr   string
+		warnField string
+	}{
+		{
+			name: "invalid textOutlineColor",
+			yaml: `
+profile: "BadOutlineColor"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        textOutlineColor: "black"
+      states:
+        default: {}
+`,
+			wantErr:   "textOutlineColor: invalid hex color",
+			warnField: "textOutlineColor",
+		},
+		{
+			name: "textOutlineWidth out of range",
+			yaml: `
+profile: "BadOutlineWidth"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        textOutlineWidth: 8
+      states:
+        default: {}
+`,
+			wantErr:   "textOutlineWidth: must be between 0 and 5",
+			warnField: "textOutlineWidth",
+		},
+		{
+			name: "invalid borderColor",
+			yaml: `
+profile: "BadBorderColor"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        borderColor: "#123"
+      states:
+        default: {}
+`,
+			wantErr:   "borderColor: invalid hex color",
+			warnField: "borderColor",
+		},
+		{
+			name: "borderWidth out of range",
+			yaml: `
+profile: "BadBorderWidth"
+parameters:
+  hostname: "localhost"
+touch:
+  center:
+    "0":
+      params:
+        borderWidth: 15
+      states:
+        default: {}
+`,
+			wantErr:   "borderWidth: must be between 0 and 10",
+			warnField: "borderWidth",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseTypedProfileBytes([]byte(tc.yaml))
+			if err == nil {
+				t.Fatalf("expected typed schema error containing %q, got nil", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected typed schema error containing %q, got: %v", tc.wantErr, err)
+			}
+
+			casePath := filepath.Join(t.TempDir(), tc.name+".yaml")
+			if writeErr := os.WriteFile(casePath, []byte(tc.yaml), 0o600); writeErr != nil {
+				t.Fatal(writeErr)
+			}
+			rawMap, parseErr := ParseConfigFileSafe(casePath)
+			if parseErr != nil {
+				t.Fatalf("ParseConfigFileSafe failed: %v", parseErr)
+			}
+			valIssues := ValidateProfileData(rawMap, ValidateOptions{FileName: "profile.yaml"})
+			found := false
+			for _, iss := range valIssues {
+				if strings.Contains(iss.Path, tc.warnField) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("expected ValidateProfileData issue for %q, got %+v", tc.warnField, valIssues)
+			}
+		})
+	}
+}

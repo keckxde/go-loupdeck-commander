@@ -92,3 +92,100 @@ func TestContext2DFillTextFormattingAndRotation(t *testing.T) {
 		}
 	}
 }
+
+// TestContext2DTextOutlineAndStrokeRect verifies TextOutlineColor/TextOutlineWidth
+// (including Save/Restore and rotated text) and StrokeRect border rendering.
+func TestContext2DTextOutlineAndStrokeRect(t *testing.T) {
+	bg := color.RGBA{R: 0x10, G: 0x20, B: 0x30, A: 255}
+	outline := color.RGBA{R: 0xff, G: 0x00, B: 0x00, A: 255}
+	fill := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 255}
+
+	// 1. Save/Restore preserves TextOutlineColor and TextOutlineWidth
+	c := NewCanvas(120, 90)
+	ctx := c.GetContext2D()
+	ctx.TextOutlineColor = "#ff0000"
+	ctx.TextOutlineWidth = 2
+	ctx.Save()
+	ctx.TextOutlineColor = "#00ff00"
+	ctx.TextOutlineWidth = 4
+	ctx.Restore()
+	if ctx.TextOutlineColor != "#ff0000" || ctx.TextOutlineWidth != 2 {
+		t.Fatalf("Restore() did not restore TextOutline fields: %+v", ctx)
+	}
+
+	// 2. Horizontal outlined text draws both outline and fill pixels, plus default width=1
+	ctx.FillStyle = "#102030"
+	ctx.FillRect(0, 0, 120, 90)
+	ctx.FillStyle = "#ffffff"
+	ctx.Font = "bold 24px Arial"
+	ctx.TextAlign = "center"
+	ctx.TextBaseline = "middle"
+	ctx.TextOutlineColor = "#ff0000"
+	ctx.TextOutlineWidth = 0 // should default to 1
+	ctx.FillText("HI", 60, 45)
+
+	outlineCount, fillCount := 0, 0
+	for y := 0; y < 90; y++ {
+		for x := 0; x < 120; x++ {
+			px := c.Img.RGBAAt(x, y)
+			if px == outline {
+				outlineCount++
+			} else if px == fill {
+				fillCount++
+			}
+		}
+	}
+	if outlineCount == 0 || fillCount == 0 {
+		t.Fatalf("expected both outline (%d) and fill (%d) pixels for horizontal text", outlineCount, fillCount)
+	}
+
+	// 3. Rotated outlined text (rot = -90) with width=2 is not clipped
+	cRot := NewCanvas(60, 270)
+	ctxRot := cRot.GetContext2D()
+	ctxRot.FillStyle = "#102030"
+	ctxRot.FillRect(0, 0, 60, 270)
+	ctxRot.FillStyle = "#ffffff"
+	ctxRot.FontSize = 24
+	ctxRot.FontWeight = "bold"
+	ctxRot.TextAlign = "center"
+	ctxRot.TextBaseline = "middle"
+	ctxRot.TextRotation = -90
+	ctxRot.TextOutlineColor = "#ff0000"
+	ctxRot.TextOutlineWidth = 2
+	ctxRot.FillText("TEST", 30, 135)
+
+	rotOutline, rotFill := 0, 0
+	for y := 0; y < 270; y++ {
+		for x := 0; x < 60; x++ {
+			px := cRot.Img.RGBAAt(x, y)
+			if px == outline {
+				rotOutline++
+			} else if px == fill {
+				rotFill++
+			}
+		}
+	}
+	if rotOutline == 0 || rotFill == 0 {
+		t.Fatalf("expected both outline (%d) and fill (%d) pixels for rotated text", rotOutline, rotFill)
+	}
+
+	// 4. StrokeRect draws border strips inside bounds and leaves interior untouched
+	cBorder := NewCanvas(90, 90)
+	ctxBorder := cBorder.GetContext2D()
+	ctxBorder.FillStyle = "#102030"
+	ctxBorder.FillRect(0, 0, 90, 90)
+	ctxBorder.FillStyle = "#00ff00"
+	ctxBorder.StrokeRect(10, 10, 40, 30, 3)
+
+	green := color.RGBA{R: 0x00, G: 0xff, B: 0x00, A: 255}
+	for _, pt := range [][2]int{{10, 10}, {49, 10}, {10, 39}, {49, 39}, {25, 12}, {12, 25}} {
+		if got := cBorder.Img.RGBAAt(pt[0], pt[1]); got != green {
+			t.Fatalf("expected border pixel %v to be green, got %+v", pt, got)
+		}
+	}
+	for _, pt := range [][2]int{{13, 13}, {30, 25}, {9, 10}, {50, 10}} {
+		if got := cBorder.Img.RGBAAt(pt[0], pt[1]); got != bg {
+			t.Fatalf("expected non-border pixel %v to stay background, got %+v", pt, got)
+		}
+	}
+}
