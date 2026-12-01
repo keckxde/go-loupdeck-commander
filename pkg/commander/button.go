@@ -103,6 +103,10 @@ func NewButton(id string, width, height float64, data map[string]interface{}, ke
 			"brightness":     nil,
 			"default":        "0",
 			"image":          "",
+			"levelBar":       false,
+			"levelColor":     "#22c55e",
+			"levelDirection": "bottom",
+			"levelText":      "",
 		},
 	}
 
@@ -305,6 +309,11 @@ func (b *Button) GetSnapshot() map[string]interface{} {
 	if rawText != "" {
 		formattedText = config.FormatTemplate(rawText, merged)
 	}
+	rawLevelText := config.ToString(merged["levelText"])
+	formattedLevelText := ""
+	if rawLevelText != "" {
+		formattedLevelText = config.FormatTemplate(rawLevelText, merged)
+	}
 	isBlink := isTruthyBlink(merged["blink"]) || b.EnforcedBlink
 	availCopy := make([]string, len(b.Keys))
 	copy(availCopy, b.Keys)
@@ -327,6 +336,10 @@ func (b *Button) GetSnapshot() map[string]interface{} {
 		"text":            formattedText,
 		"rawText":         rawText,
 		"image":           config.ToString(merged["image"]),
+		"levelBar":        isTruthyBlink(merged["levelBar"]),
+		"levelColor":      config.ToString(merged["levelColor"]),
+		"levelDirection":  config.ToString(merged["levelDirection"]),
+		"levelText":       formattedLevelText,
 		"blink":           isBlink,
 		"type":            b.Params["type"],
 		"minPressed":      b.Params["minPressed"],
@@ -374,6 +387,28 @@ func (b *Button) GetGroup() string {
 	b.Mu.RLock()
 	defer b.Mu.RUnlock()
 	return config.ToString(b.Params["group"])
+}
+
+// GetValue returns the button's current numeric value in a thread-safe manner.
+func (b *Button) GetValue() float64 {
+	b.Mu.RLock()
+	defer b.Mu.RUnlock()
+	return config.ToFloatDefault(b.Params["value"], 50)
+}
+
+// SetValue clamps val to [min, max] and updates the button's numeric value in
+// a thread-safe manner.
+func (b *Button) SetValue(val float64) {
+	b.Mu.Lock()
+	defer b.Mu.Unlock()
+	minVal := config.ToFloatDefault(b.Params["min"], 0)
+	maxVal := config.ToFloatDefault(b.Params["max"], 100)
+	if val < minVal {
+		val = minVal
+	} else if val > maxVal {
+		val = maxVal
+	}
+	b.Params["value"] = val
 }
 
 // DrawPhysical sends the current state's RGB LED color for hardware button id
@@ -454,10 +489,49 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 	if b.PressActive {
 		colorStr = config.DarkerColor(colorStr, 0.5)
 	}
+
+	levelBarEnabled := isTruthyBlink(params["levelBar"])
+	levelColorStr := config.ToString(params["levelColor"])
+	if levelColorStr == "" {
+		levelColorStr = "#22c55e"
+	}
+	if b.PressActive {
+		levelColorStr = config.DarkerColor(levelColorStr, 0.5)
+	}
+	levelDir := strings.ToLower(strings.TrimSpace(config.ToString(params["levelDirection"])))
+	curVal := config.ToFloatDefault(params["value"], 0)
+	minVal := config.ToFloatDefault(params["min"], 0)
+	maxVal := config.ToFloatDefault(params["max"], 100)
 	b.Mu.Unlock()
 
 	ctx.FillStyle = colorStr
 	ctx.FillRect(x, y, w, h)
+
+	if levelBarEnabled && maxVal > minVal {
+		ratio := (curVal - minVal) / (maxVal - minVal)
+		if ratio < 0 {
+			ratio = 0
+		} else if ratio > 1 {
+			ratio = 1
+		}
+		if ratio > 0 {
+			ctx.FillStyle = levelColorStr
+			switch levelDir {
+			case "top":
+				fh := math.Round(h * ratio)
+				ctx.FillRect(x, y, w, fh)
+			case "left":
+				fw := math.Round(w * ratio)
+				ctx.FillRect(x, y, fw, h)
+			case "right":
+				fw := math.Round(w * ratio)
+				ctx.FillRect(x+w-fw, y, fw, h)
+			default: // "bottom"
+				fh := math.Round(h * ratio)
+				ctx.FillRect(x, y+h-fh, w, fh)
+			}
+		}
+	}
 
 	if imgBuf != nil {
 		ctx.DrawImage(imgBuf, x, y, w, h)
@@ -494,6 +568,22 @@ func (b *Button) Draw(row, column int, ctx *device.Context2D) {
 			ctx.TextBaseline = "bottom"
 		}
 		ctx.FillText(dynamicText, tx, ty)
+	}
+
+	if levelBarEnabled {
+		if rawLevelText := config.ToString(params["levelText"]); rawLevelText != "" {
+			dynamicLevelText := config.FormatTemplate(rawLevelText, params)
+			ctx.FillStyle = textColorStr
+			ctx.Font = config.ToString(params["font"])
+			ctx.TextAlign = "center"
+			ty := y + h - 10.0
+			ctx.TextBaseline = "bottom"
+			if rawText != "" && strings.ToLower(config.ToString(params["textBaseline"])) == "bottom" {
+				ty = y + 6.0
+				ctx.TextBaseline = "top"
+			}
+			ctx.FillText(dynamicLevelText, x+w/2.0, ty)
+		}
 	}
 }
 
@@ -709,6 +799,17 @@ func (b *Button) ButtonStateChanged(buttonID int, attribute, nodeid string, val 
 		}
 		b.Inversed = false
 		b.PressActive = false
+		mergedParams := b.getParamsLocked(b.getCurrentElementLocked())
+		if f, ok := config.ToFloat(val); ok && (isTruthyBlink(mergedParams["levelBar"]) || len(b.Keys) <= 1) {
+			minVal := config.ToFloatDefault(mergedParams["min"], 0)
+			maxVal := config.ToFloatDefault(mergedParams["max"], 100)
+			if f < minVal {
+				f = minVal
+			} else if f > maxVal {
+				f = maxVal
+			}
+			b.Params["value"] = f
+		}
 	}
 
 	if attribute == "blink" {

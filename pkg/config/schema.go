@@ -143,6 +143,10 @@ type ControlParamsSpec struct {
 	TextBaseline   string         `yaml:"textBaseline,omitempty"   json:"textBaseline,omitempty"`
 	Font           string         `yaml:"font,omitempty"           json:"font,omitempty"`
 	Image          string         `yaml:"image,omitempty"          json:"image,omitempty"`
+	LevelBar       any            `yaml:"levelBar,omitempty"       json:"levelBar,omitempty"`
+	LevelColor     string         `yaml:"levelColor,omitempty"     json:"levelColor,omitempty"`
+	LevelDirection string         `yaml:"levelDirection,omitempty" json:"levelDirection,omitempty"`
+	LevelText      string         `yaml:"levelText,omitempty"      json:"levelText,omitempty"`
 	Value          any            `yaml:"value,omitempty"          json:"value,omitempty"`
 	TouchValue     *float64       `yaml:"touchvalue,omitempty"     json:"touchvalue,omitempty"`
 	Min            *float64       `yaml:"min,omitempty"            json:"min,omitempty"`
@@ -200,6 +204,18 @@ func (c *ControlParamsSpec) ToMap() map[string]any {
 	}
 	if c.Image != "" {
 		out["image"] = c.Image
+	}
+	if c.LevelBar != nil {
+		out["levelBar"] = c.LevelBar
+	}
+	if c.LevelColor != "" {
+		out["levelColor"] = c.LevelColor
+	}
+	if c.LevelDirection != "" {
+		out["levelDirection"] = c.LevelDirection
+	}
+	if c.LevelText != "" {
+		out["levelText"] = c.LevelText
 	}
 	if c.Value != nil {
 		out["value"] = c.Value
@@ -575,6 +591,12 @@ func (p *ControlParamsSpec) Validate(path string) error {
 	}
 	if p.TextColor != "" && !hexColorRegex.MatchString(p.TextColor) {
 		return fmt.Errorf("%s.textColor: invalid hex color %q (expected #RRGGBB)", path, p.TextColor)
+	}
+	if p.LevelColor != "" && !hexColorRegex.MatchString(p.LevelColor) {
+		return fmt.Errorf("%s.levelColor: invalid hex color %q (expected #RRGGBB)", path, p.LevelColor)
+	}
+	if p.LevelDirection != "" && !sliceContains(validLevelDirections, strings.ToLower(p.LevelDirection)) {
+		return fmt.Errorf("%s.levelDirection: invalid direction %q (allowed: bottom, top, left, right)", path, p.LevelDirection)
 	}
 	if p.Type != "" && !sliceContains(validButtonTypes, p.Type) {
 		return fmt.Errorf("%s.type: invalid button type %q (allowed: TOGGLE, PUSH)", path, p.Type)

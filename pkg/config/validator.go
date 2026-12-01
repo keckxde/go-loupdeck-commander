@@ -18,11 +18,13 @@ var (
 	validTextAligns      = []string{"left", "center", "right"}
 	validTextBaselines   = []string{"top", "middle", "bottom"}
 	validMinPressedModes = []string{"immediate", "delayed"}
+	validLevelDirections = []string{"", "bottom", "top", "left", "right"}
 	nodeIDRegex          = regexp.MustCompile(`^ns=\d+;[sibg]=.+$`)
 
 	builtinButtonParams = []string{
 		"id", "key", "state", "width", "height", "min", "max", "x", "y",
 		"color", "text", "textColor", "textAlign", "textBaseline", "font",
+		"levelBar", "levelColor", "levelDirection", "levelText",
 		"value", "touchvalue", "minPressed", "minPressedMode", "moveLeft", "moveRight", "moveUp", "moveDown",
 		"nodeid", "type", "group", "filter", "blink", "vibrate", "profile",
 		"brightness", "default", "event", "pressed", "released", "rotated", "image",
@@ -644,6 +646,24 @@ func validateButtonEntry(
 		)
 	}
 
+	if lc, exists := params["levelColor"]; exists && !hexColorRegex.MatchString(ToString(lc)) {
+		addIssue(
+			"warning",
+			pathPrefix+".params.levelColor",
+			fmt.Sprintf(`levelColor "%s" is not a 6-digit hex color (#RRGGBB).`, ToString(lc)),
+			`Use 6-digit hex format like "#22c55e".`,
+		)
+	}
+
+	if ld, exists := params["levelDirection"]; exists && !sliceContains(validLevelDirections, strings.ToLower(ToString(ld))) {
+		addIssue(
+			"warning",
+			pathPrefix+".params.levelDirection",
+			fmt.Sprintf(`Invalid levelDirection "%s". Valid directions are: bottom, top, left, right.`, ToString(ld)),
+			`Use one of: "bottom", "top", "left", "right".`,
+		)
+	}
+
 	if img, exists := params["image"]; exists && ToString(img) != "" {
 		imgPath := filepath.Join(baseDir, ToString(img))
 		if _, err := os.Stat(imgPath); err != nil {
@@ -775,6 +795,24 @@ func validateButtonEntry(
 				statePath+".textColor",
 				fmt.Sprintf(`State textColor "%s" is not a 6-digit hex color (#RRGGBB).`, ToString(stc)),
 				"",
+			)
+		}
+
+		if slc, exists := state["levelColor"]; exists && slc != nil && ToString(slc) != "" && !hexColorRegex.MatchString(ToString(slc)) {
+			addIssue(
+				"warning",
+				statePath+".levelColor",
+				fmt.Sprintf(`State levelColor "%s" is not a 6-digit hex color (#RRGGBB).`, ToString(slc)),
+				`Use 6-digit hex format like "#22c55e".`,
+			)
+		}
+
+		if sld, exists := state["levelDirection"]; exists && sld != nil && ToString(sld) != "" && !sliceContains(validLevelDirections, strings.ToLower(ToString(sld))) {
+			addIssue(
+				"warning",
+				statePath+".levelDirection",
+				fmt.Sprintf(`Invalid state levelDirection "%s". Valid directions are: bottom, top, left, right.`, ToString(sld)),
+				`Use one of: "bottom", "top", "left", "right".`,
 			)
 		}
 

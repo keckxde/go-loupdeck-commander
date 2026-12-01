@@ -345,6 +345,40 @@ func (bf *ButtonField) Load() {
 	bf.MarkDirty()
 }
 
+// GetButton returns the registered Button for id, or nil if absent.
+func (bf *ButtonField) GetButton(id string) *Button {
+	bf.Mu.RLock()
+	defer bf.Mu.RUnlock()
+	return bf.Buttons[id]
+}
+
+// SyncGroupValue updates the numeric value on all buttons in this field that
+// share the given non-empty group identifier and marks the field dirty if any
+// button was updated.
+func (bf *ButtonField) SyncGroupValue(group string, val float64) bool {
+	if group == "" {
+		return false
+	}
+	bf.Mu.RLock()
+	keys := append([]string(nil), bf.Keys...)
+	bf.Mu.RUnlock()
+
+	updated := false
+	for _, key := range keys {
+		bf.Mu.RLock()
+		btn := bf.Buttons[key]
+		bf.Mu.RUnlock()
+		if btn != nil && btn.GetGroup() == group {
+			btn.SetValue(val)
+			updated = true
+		}
+	}
+	if updated {
+		bf.MarkDirty()
+	}
+	return updated
+}
+
 // checkAndCreateButton returns the Button for id, creating a default Button if
 // one is not already registered.
 func (bf *ButtonField) checkAndCreateButton(id string) *Button {

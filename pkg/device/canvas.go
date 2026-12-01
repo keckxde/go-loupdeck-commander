@@ -9,6 +9,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
+	"math"
 	"os"
 	"regexp"
 	"strconv"
@@ -325,35 +326,45 @@ func (ctx *Context2D) FillText(text string, x, y float64) {
 	r, g, b := config.ColorToRGBBytes(ctx.FillStyle)
 	col := color.RGBA{R: r, G: g, B: b, A: 255}
 
-	adv := font.MeasureString(face, text)
-	textWidth := float64(adv.Round())
+	lines := strings.Split(text, "\n")
 	metrics := face.Metrics()
 	ascent := float64(metrics.Ascent.Round())
 	descent := float64(metrics.Descent.Round())
+	lineHeight := math.Ceil(ascent + descent + 2)
+	totalHeight := float64(len(lines)-1) * lineHeight
 
-	drawX := x
-	switch strings.ToLower(ctx.TextAlign) {
-	case "center":
-		drawX = x - textWidth/2.0
-	case "right", "end":
-		drawX = x - textWidth
-	}
-
-	drawY := y
+	startY := y
 	switch strings.ToLower(ctx.TextBaseline) {
 	case "top", "hanging":
-		drawY = y + ascent
+		startY = y + ascent
 	case "middle":
-		drawY = y + (ascent-descent)/2.0
+		startY = y + (ascent-descent)/2.0 - totalHeight/2.0
 	case "bottom", "ideographic":
-		drawY = y - descent
+		startY = y - descent - totalHeight
 	}
 
-	d := &font.Drawer{
-		Dst:  ctx.Canvas.Img,
-		Src:  image.NewUniform(col),
-		Face: face,
-		Dot:  fixed.P(int(drawX), int(drawY)),
+	align := strings.ToLower(ctx.TextAlign)
+	srcUniform := image.NewUniform(col)
+	for i, line := range lines {
+		if line == "" {
+			continue
+		}
+		adv := font.MeasureString(face, line)
+		textWidth := float64(adv.Round())
+		drawX := x
+		switch align {
+		case "center":
+			drawX = x - textWidth/2.0
+		case "right", "end":
+			drawX = x - textWidth
+		}
+		drawY := startY + float64(i)*lineHeight
+		d := &font.Drawer{
+			Dst:  ctx.Canvas.Img,
+			Src:  srcUniform,
+			Face: face,
+			Dot:  fixed.P(int(drawX), int(drawY)),
+		}
+		d.DrawString(line)
 	}
-	d.DrawString(text)
 }

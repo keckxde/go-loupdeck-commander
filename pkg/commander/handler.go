@@ -1206,15 +1206,32 @@ func (h *BaseLoupeDeckHandler) OnButtonUp(id interface{}) bool {
 	return ok
 }
 
-// OnRotate routes a rotary encoder step delta for control id to Knobs.
+// OnRotate routes a rotary encoder step delta for control id to Knobs and
+// synchronizes matching group values across touch screens.
 func (h *BaseLoupeDeckHandler) OnRotate(id string, delta int) bool {
 	h.Mu.RLock()
 	knobs := h.Knobs
+	left := h.Screens["left"]
+	right := h.Screens["right"]
+	center := h.Screens["center"]
 	h.Mu.RUnlock()
-	if knobs != nil {
-		return knobs.Rotated(id, delta)
+	if knobs == nil {
+		return false
 	}
-	return false
+	res := knobs.Rotated(id, delta)
+	if res {
+		if knob := knobs.GetButton(id); knob != nil {
+			if grp := knob.GetGroup(); grp != "" && grp != id {
+				val := knob.GetValue()
+				for _, screen := range []*ButtonField{left, right, center} {
+					if screen != nil {
+						screen.SyncGroupValue(grp, val)
+					}
+				}
+			}
+		}
+	}
+	return res
 }
 
 // resolveTouchTarget resolves a hardware TouchPoint into its target screen

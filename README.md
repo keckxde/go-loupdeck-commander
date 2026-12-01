@@ -163,6 +163,46 @@ knobs:
       nodeid: ns={namespace};s=Home.Lights.LivingRoom.BrightnessOut
 ```
 
+### Fill-Level Indicator (Optional Level Bar)
+
+Touchscreen tiles and side-strip displays (`touch.center`, `touch.left`, `touch.right`) support an optional dynamic fill-level bar enabled via `levelBar: true` (default `false`):
+
+- **Rendering Layer Order**:
+  1. Background color (`color`)
+  2. Fill-level bar (`levelColor`, scaled proportionally to `(value - min) / (max - min)` from `levelDirection`)
+  3. Graphic icon (`image`, transparent areas allow the fill bar and background to show through)
+  4. Dynamic text overlay (`text` and optional `levelText` supporting `{value}` template substitution)
+- **Supported Parameters**:
+  - `levelBar`: `true` / `false` (default `false`)
+  - `levelColor`: 6-digit hex color `#RRGGBB` (default `"#22c55e"`)
+  - `levelDirection`: fill origin — `"bottom"` (default), `"top"`, `"left"`, or `"right"`
+  - `levelText`: optional secondary text overlay (e.g. `"{value}%"`), placed opposite `text` when `text` is present
+  - `min` / `max` / `value`: numeric bounds and current level (defaults `0`, `100`, `50`)
+  - `group`: shared group name (e.g. `"pa-volume"`) to synchronize rotary knob changes directly to matching touch displays locally
+  - `nodeid`: OPC UA node ID for live external updates via subscription notifications
+
+```yaml
+touch:
+  left:
+    "0":
+      params:
+        color: "#1e293b"
+        textColor: "#ffffff"
+        text: "PA VOL"
+        textAlign: center
+        textBaseline: top
+        levelBar: true
+        levelColor: "#22c55e"
+        levelDirection: bottom
+        levelText: "{value}%"
+        min: 0
+        max: 100
+        value: 50
+        nodeid: ns={namespace};s=PA.Master.VolumeOut
+      states:
+        default: {}
+```
+
 ---
 
 ## Building, Testing & Packaging

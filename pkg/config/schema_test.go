@@ -191,3 +191,93 @@ touch:
 		})
 	}
 }
+
+// TestTypedProfileLevelBarSchemaValidation verifies that valid levelBar,
+// levelColor, levelDirection, and levelText parameters decode and convert via
+// ToMap, while invalid levelColor or levelDirection values are rejected.
+func TestTypedProfileLevelBarSchemaValidation(t *testing.T) {
+	validYAML := `
+profile: "LevelBarTest"
+parameters:
+  hostname: "localhost"
+touch:
+  left:
+    "0":
+      params:
+        color: "#1e293b"
+        levelBar: true
+        levelColor: "#22c55e"
+        levelDirection: "bottom"
+        levelText: "{value}%"
+        min: 0
+        max: 100
+        value: 50
+      states:
+        default: {}
+`
+	doc, err := ParseTypedProfileBytes([]byte(validYAML))
+	if err != nil {
+		t.Fatalf("expected valid levelBar profile, got error: %v", err)
+	}
+	ctrl := doc.Touch.Left["0"]
+	if ctrl == nil || ctrl.Params == nil {
+		t.Fatalf("expected touch.left.0 params to be populated")
+	}
+	m := ctrl.Params.ToMap()
+	if m["levelBar"] != true || m["levelColor"] != "#22c55e" || m["levelDirection"] != "bottom" || m["levelText"] != "{value}%" {
+		t.Fatalf("unexpected ToMap() output for levelBar fields: %+v", m)
+	}
+
+	invalidCases := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "invalid levelColor",
+			yaml: `
+profile: "LevelBarBadColor"
+parameters:
+  hostname: "localhost"
+touch:
+  left:
+    "0":
+      params:
+        levelBar: true
+        levelColor: "green"
+      states:
+        default: {}
+`,
+			wantErr: "expected #RRGGBB",
+		},
+		{
+			name: "invalid levelDirection",
+			yaml: `
+profile: "LevelBarBadDir"
+parameters:
+  hostname: "localhost"
+touch:
+  left:
+    "0":
+      params:
+        levelBar: true
+        levelDirection: "diagonal"
+      states:
+        default: {}
+`,
+			wantErr: "bottom, top, left, right",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseTypedProfileBytes([]byte(tc.yaml))
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got: %v", tc.wantErr, err)
+			}
+		})
+	}
+}

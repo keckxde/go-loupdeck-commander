@@ -5,6 +5,8 @@ package commander_test
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
 	"net"
 	"net/http"
 	"os"
@@ -720,4 +722,421 @@ func TestKnobRotateTransmitsDataAndClampsRange(t *testing.T) {
 		t.Fatalf("expected knobTL value == 51 on profile 1, got %v", val)
 	}
 	assertRotatedActivities(takeActivities(), "51")
+}
+
+// TestButtonLevelBarRenderingOrderAndDirections verifies that the optional fill-level
+// bar is off by default, renders between background color and icon graphic when
+// enabled, supports dynamic {value} text formatting, clamps values in [min, max],
+// and fills from bottom, top, left, and right directions.
+func TestButtonLevelBarRenderingOrderAndDirections(t *testing.T) {
+	assertPixelRGBA := func(t *testing.T, img *image.RGBA, x, y int, want color.RGBA, label string) {
+		t.Helper()
+		got := img.RGBAAt(x, y)
+		if got != want {
+			t.Fatalf("%s at (%d,%d): got %+v, want %+v", label, x, y, got, want)
+		}
+	}
+
+	bgCol := color.RGBA{R: 0x1e, G: 0x29, B: 0x3b, A: 255}
+	barCol := color.RGBA{R: 0x22, G: 0xc5, B: 0x5e, A: 255}
+	redCol := color.RGBA{R: 255, G: 0, B: 0, A: 255}
+
+	// 1. Default (levelBar: false): bottom pixel is background color #1e293b, not #22c55e
+	defaultData := map[string]any{
+		"params": map[string]any{
+			"color":      "#1e293b",
+			"levelColor": "#22c55e",
+			"min":        0.0,
+			"max":        100.0,
+			"value":      50.0,
+		},
+		"states": map[string]any{
+			"default": map[string]any{},
+		},
+	}
+	defaultBtn := commander.NewButton("left-default", 60, 270, defaultData, "0", nil, 0, 0, nil)
+	defaultCanvas := device.NewCanvas(60, 270)
+	defaultBtn.Draw(0, 0, defaultCanvas.GetContext2D())
+	assertPixelRGBA(t, defaultCanvas.Img, 30, 220, bgCol, "levelBar=false bottom pixel")
+
+	// 2. Enabled (levelBar: true, value: 50, min: 0, max: 100, 60x270 canvas)
+	data := map[string]any{
+		"params": map[string]any{
+			"color":          "#1e293b",
+			"textColor":      "#ffffff",
+			"textAlign":      "center",
+			"textBaseline":   "top",
+			"levelBar":       true,
+			"levelColor":     "#22c55e",
+			"levelDirection": "bottom",
+			"min":            0.0,
+			"max":            100.0,
+			"value":          50.0,
+		},
+		"states": map[string]any{
+			"default": map[string]any{},
+		},
+	}
+	btn := commander.NewButton("left-0", 60, 270, data, "0", nil, 0, 0, nil)
+
+	canvasNoImg := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasNoImg.GetContext2D())
+	assertPixelRGBA(t, canvasNoImg.Img, 30, 10, bgCol, "top pixel without graphic")
+	assertPixelRGBA(t, canvasNoImg.Img, 30, 220, barCol, "bottom pixel without graphic")
+
+	// Attach in-memory RGBA icon with opaque red pixel at (30, 220) and transparent elsewhere
+	icon := image.NewRGBA(image.Rect(0, 0, 60, 270))
+	icon.SetRGBA(30, 220, redCol)
+	btn.ImgBuffers["default"] = icon
+
+	canvasWithImg := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasWithImg.GetContext2D())
+	assertPixelRGBA(t, canvasWithImg.Img, 30, 220, redCol, "graphic pixel drawn on top of level bar")
+	assertPixelRGBA(t, canvasWithImg.Img, 10, 220, barCol, "level bar shows through transparent graphic")
+	assertPixelRGBA(t, canvasWithImg.Img, 10, 10, bgCol, "background shows above fill level")
+
+	// Dynamic text "VOL {value}%" and SetValue(80)
+	btn.Mu.Lock()
+	btn.Params["text"] = "VOL {value}%"
+	btn.ImgBuffers["default"] = nil
+	btn.Mu.Unlock()
+
+	if gotText := btn.GetSnapshot()["text"]; gotText != "VOL 50%" {
+		t.Fatalf("expected snapshot text \"VOL 50%%\", got %v", gotText)
+	}
+
+	btn.SetValue(80)
+	if gotText := btn.GetSnapshot()["text"]; gotText != "VOL 80%" {
+		t.Fatalf("expected snapshot text \"VOL 80%%\" after SetValue(80), got %v", gotText)
+	}
+	canvas80 := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvas80.GetContext2D())
+	assertPixelRGBA(t, canvas80.Img, 10, 80, barCol, "80% fill at (10,80)")
+
+	// 3. Check levelDirection: top, left, right at 50%
+	btn.SetValue(50)
+	btn.Mu.Lock()
+	btn.Params["text"] = ""
+	btn.Params["levelDirection"] = "top"
+	btn.Mu.Unlock()
+	canvasTop := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasTop.GetContext2D())
+	assertPixelRGBA(t, canvasTop.Img, 30, 40, barCol, "top direction filled")
+	assertPixelRGBA(t, canvasTop.Img, 30, 220, bgCol, "top direction unfilled")
+
+	btn.Mu.Lock()
+	btn.Params["levelDirection"] = "left"
+	btn.Mu.Unlock()
+	canvasLeft := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasLeft.GetContext2D())
+	assertPixelRGBA(t, canvasLeft.Img, 10, 135, barCol, "left direction filled")
+	assertPixelRGBA(t, canvasLeft.Img, 50, 135, bgCol, "left direction unfilled")
+
+	btn.Mu.Lock()
+	btn.Params["levelDirection"] = "right"
+	btn.Mu.Unlock()
+	canvasRight := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasRight.GetContext2D())
+	assertPixelRGBA(t, canvasRight.Img, 50, 135, barCol, "right direction filled")
+	assertPixelRGBA(t, canvasRight.Img, 10, 135, bgCol, "right direction unfilled")
+
+	// 4. SetValue(0) draws no level bar; SetValue(150) clamps to 100%
+	btn.Mu.Lock()
+	btn.Params["levelDirection"] = "bottom"
+	btn.Mu.Unlock()
+	btn.SetValue(0)
+	canvasZero := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasZero.GetContext2D())
+	assertPixelRGBA(t, canvasZero.Img, 30, 260, bgCol, "SetValue(0) draws no level bar")
+	assertPixelRGBA(t, canvasZero.Img, 30, 10, bgCol, "SetValue(0) top pixel background")
+
+	btn.SetValue(150)
+	if got := btn.GetValue(); got != 100 {
+		t.Fatalf("expected SetValue(150) to clamp to 100, got %v", got)
+	}
+	canvasFull := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasFull.GetContext2D())
+	assertPixelRGBA(t, canvasFull.Img, 30, 5, barCol, "SetValue(150) clamps to 100% top pixel")
+	assertPixelRGBA(t, canvasFull.Img, 30, 260, barCol, "SetValue(150) clamps to 100% bottom pixel")
+}
+
+// TestLevelBarDynamicUpdateViaOPCUAAndKnobGroup verifies config validation for
+// levelBar fields, knob-to-display group synchronization on rotation, and
+// live OPC UA value updates on both the touch display and knob.
+func TestLevelBarDynamicUpdateViaOPCUAAndKnobGroup(t *testing.T) {
+	tmpDir := t.TempDir()
+	profilePath := filepath.Join(tmpDir, "profile-pa.yaml")
+	cfgPath := filepath.Join(tmpDir, "config.yaml")
+
+	profileYAML := `profile: "PA Control"
+parameters:
+  hostname: "127.0.0.1"
+  endpointurl: "opc.tcp://{hostname}:4840"
+  namespace: 2
+default:
+  color: "#1e293b"
+  textColor: "#ffffff"
+touch:
+  center:
+    "0":
+      params:
+        text: "MASTER"
+      states:
+        default: {}
+  left:
+    "0":
+      params:
+        color: "#1e293b"
+        textColor: "#ffffff"
+        text: "VOL {value}%"
+        levelBar: true
+        levelColor: "#22c55e"
+        levelDirection: "bottom"
+        min: 0
+        max: 100
+        value: 25
+        group: "pa-volume"
+        nodeid: "ns=2;s=PA.Master.VolumeOut"
+      states:
+        default: {}
+  right:
+    "0":
+      params:
+        text: "RIGHT"
+      states:
+        default: {}
+knobs:
+  knobTL:
+    params:
+      group: "pa-volume"
+      min: 0
+      max: 100
+      value: 25
+      nodeid: "ns=2;s=PA.Master.VolumeOut"
+    states:
+      "0":
+        opcua: "ns=2;s=PA.Master.VolumeIn"
+buttons:
+  "0":
+    params:
+      text: "HOME"
+    states:
+      "0": {}
+`
+	cfgYAML := `application: PA Controller
+device: Loupedeck Live
+profiles:
+  - name: pa
+    file: profile-pa.yaml
+`
+	if err := os.WriteFile(profilePath, []byte(profileYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	report := config.ValidateAppConfigFile("config.yaml", tmpDir)
+	if !report.Valid {
+		t.Fatalf("expected config to be valid, got errors: %+v", report.Errors)
+	}
+	if report.Summary.ErrorCount != 0 {
+		t.Fatalf("expected 0 errors, got %d: %+v", report.Summary.ErrorCount, report.Errors)
+	}
+	for _, w := range report.Warnings {
+		if strings.Contains(w.Path, "levelBar") || strings.Contains(w.Path, "levelColor") || strings.Contains(w.Path, "levelDirection") {
+			t.Fatalf("unexpected validation warning for levelBar config: %+v", w)
+		}
+	}
+	if report.Summary.WarningCount != 0 {
+		t.Fatalf("expected 0 warnings, got %d: %+v", report.Summary.WarningCount, report.Warnings)
+	}
+
+	emu := device.NewEmulatedLoupedeckDevice(device.EmulatedDeviceOptions{Model: "live"})
+	handler, err := commander.NewBaseLoupeDeckHandler(cfgPath, commander.HandlerOptions{
+		Device:     emu,
+		Emulate:    true,
+		DryRun:     true,
+		ExitOnStop: false,
+		BaseDir:    tmpDir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handler.Stop()
+
+	if err := handler.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	getControlSnap := func(fieldName, controlID string) map[string]any {
+		t.Helper()
+		snap := handler.GetSnapshot()
+		fields := snap["fields"].(map[string]any)
+		fieldMap := fields[fieldName].(map[string]any)
+		return fieldMap[controlID].(map[string]any)
+	}
+
+	// Rotate knobTL by +15 -> touch.left."0" value == 40, text == "VOL 40%", left screen changes
+	beforeLeftURL := emu.GetScreenDataURL("left")
+	emu.TriggerRotate("knobTL", 15)
+	handler.UpdateScreens(false)
+	afterRotateLeftURL := emu.GetScreenDataURL("left")
+	if beforeLeftURL == afterRotateLeftURL {
+		t.Fatalf("expected left screen dataURL to change after knobTL rotation")
+	}
+
+	leftSnap := getControlSnap("left", "0")
+	if gotVal, ok := config.ToFloat(leftSnap["value"]); !ok || gotVal != 40 {
+		t.Fatalf("expected touch.left.0 value == 40 after knobTL +15 rotation, got %v", leftSnap["value"])
+	}
+	if leftSnap["text"] != "VOL 40%" {
+		t.Fatalf("expected touch.left.0 text == \"VOL 40%%\", got %v", leftSnap["text"])
+	}
+
+	// Simulate OPC UA update -> 85 on both touch.left."0" and knobTL, left screen changes
+	pushed := handler.Ifaces.OPCUA.SimulateNodeValue("ns=2;s=PA.Master.VolumeOut", 85)
+	if len(pushed) == 0 {
+		t.Fatalf("expected SimulateNodeValue to update subscribed controls")
+	}
+	handler.UpdateScreens(false)
+	afterOPCUALeftURL := emu.GetScreenDataURL("left")
+	if afterRotateLeftURL == afterOPCUALeftURL {
+		t.Fatalf("expected left screen dataURL to change after OPC UA update")
+	}
+
+	leftSnapAfter := getControlSnap("left", "0")
+	if gotVal, ok := config.ToFloat(leftSnapAfter["value"]); !ok || gotVal != 85 {
+		t.Fatalf("expected touch.left.0 value == 85 after OPC UA update, got %v", leftSnapAfter["value"])
+	}
+	if leftSnapAfter["text"] != "VOL 85%" {
+		t.Fatalf("expected touch.left.0 text == \"VOL 85%%\", got %v", leftSnapAfter["text"])
+	}
+
+	knobSnapAfter := getControlSnap("knobs", "knobTL")
+	if gotVal, ok := config.ToFloat(knobSnapAfter["value"]); !ok || gotVal != 85 {
+		t.Fatalf("expected knobTL value == 85 after OPC UA update, got %v", knobSnapAfter["value"])
+	}
+}
+
+// TestButtonLevelBarRenderingAndLayerOrder verifies that the optional fill-level
+// bar renders between the background color and the icon graphic, supports all
+// four directions, responds to numeric nodeid updates, and formats levelText.
+func TestButtonLevelBarRenderingAndLayerOrder(t *testing.T) {
+	assertPixelRGBA := func(t *testing.T, img *image.RGBA, x, y int, want color.RGBA, label string) {
+		t.Helper()
+		got := img.RGBAAt(x, y)
+		if got != want {
+			t.Fatalf("%s at (%d,%d): got %+v, want %+v", label, x, y, got, want)
+		}
+	}
+
+	bgCol := color.RGBA{R: 0x1e, G: 0x29, B: 0x3b, A: 255}
+	barCol := color.RGBA{R: 0x22, G: 0xc5, B: 0x5e, A: 255}
+	redCol := color.RGBA{R: 255, G: 0, B: 0, A: 255}
+
+	// Build a 60x270 transparent icon with a small centered opaque red square [24,36) x [130,142)
+	icon := image.NewRGBA(image.Rect(0, 0, 60, 270))
+	for yy := 130; yy < 142; yy++ {
+		for xx := 24; xx < 36; xx++ {
+			icon.SetRGBA(xx, yy, redCol)
+		}
+	}
+
+	data := map[string]any{
+		"params": map[string]any{
+			"color":          "#1e293b",
+			"textColor":      "#ffffff",
+			"text":           "PA VOL",
+			"textAlign":      "center",
+			"textBaseline":   "top",
+			"levelBar":       true,
+			"levelColor":     "#22c55e",
+			"levelDirection": "bottom",
+			"levelText":      "{value}%",
+			"min":            0.0,
+			"max":            100.0,
+			"value":          50.0,
+			"nodeid":         "ns=2;s=PA.Master.VolumeOut",
+		},
+		"states": map[string]any{
+			"default": map[string]any{},
+		},
+	}
+
+	btn := commander.NewButton("left-0", 60, 270, data, "0", nil, 0, 0, nil)
+	btn.ImgBuffers["default"] = icon
+
+	// 1. Bottom fill at 50% (y in [135, 270))
+	canvas := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvas.GetContext2D())
+
+	assertPixelRGBA(t, canvas.Img, 5, 35, bgCol, "top area background")
+	assertPixelRGBA(t, canvas.Img, 5, 200, barCol, "bottom area fill bar")
+	assertPixelRGBA(t, canvas.Img, 30, 136, redCol, "centered icon over fill bar")
+
+	snap := btn.GetSnapshot()
+	if snap["levelBar"] != true {
+		t.Fatalf("expected snapshot levelBar=true, got %v", snap["levelBar"])
+	}
+	if snap["levelText"] != "50%" {
+		t.Fatalf("expected snapshot levelText=\"50%%\", got %v", snap["levelText"])
+	}
+
+	// 2. When levelBar is disabled, bottom area remains background color
+	btn.Mu.Lock()
+	btn.Params["levelBar"] = false
+	btn.Mu.Unlock()
+	canvasDisabled := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasDisabled.GetContext2D())
+	assertPixelRGBA(t, canvasDisabled.Img, 5, 200, bgCol, "bottom area when levelBar=false")
+
+	// Re-enable levelBar and test ButtonStateChanged numeric update -> 80% (y in [54, 270))
+	btn.Mu.Lock()
+	btn.Params["levelBar"] = true
+	btn.Mu.Unlock()
+	btn.ButtonStateChanged(0, "nodeid", "ns=2;s=PA.Master.VolumeOut", 80)
+
+	btn.Mu.RLock()
+	val := config.ToFloatDefault(btn.Params["value"], -1)
+	btn.Mu.RUnlock()
+	if val != 80 {
+		t.Fatalf("expected value == 80 after ButtonStateChanged, got %v", val)
+	}
+
+	canvas80 := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvas80.GetContext2D())
+	assertPixelRGBA(t, canvas80.Img, 5, 70, barCol, "80% fill bar at y=70")
+	assertPixelRGBA(t, canvas80.Img, 5, 30, bgCol, "unfilled background at y=30")
+
+	snap80 := btn.GetSnapshot()
+	if snap80["levelText"] != "80%" {
+		t.Fatalf("expected snapshot levelText=\"80%%\", got %v", snap80["levelText"])
+	}
+
+	// 3. Check levelDirection: top, left, right at 50%
+	btn.Mu.Lock()
+	btn.Params["value"] = 50.0
+	btn.Params["levelDirection"] = "top"
+	btn.Mu.Unlock()
+	canvasTop := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasTop.GetContext2D())
+	assertPixelRGBA(t, canvasTop.Img, 5, 40, barCol, "top direction filled")
+	assertPixelRGBA(t, canvasTop.Img, 5, 200, bgCol, "top direction unfilled")
+
+	btn.Mu.Lock()
+	btn.Params["levelDirection"] = "left"
+	btn.Mu.Unlock()
+	canvasLeft := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasLeft.GetContext2D())
+	assertPixelRGBA(t, canvasLeft.Img, 10, 200, barCol, "left direction filled")
+	assertPixelRGBA(t, canvasLeft.Img, 50, 200, bgCol, "left direction unfilled")
+
+	btn.Mu.Lock()
+	btn.Params["levelDirection"] = "right"
+	btn.Mu.Unlock()
+	canvasRight := device.NewCanvas(60, 270)
+	btn.Draw(0, 0, canvasRight.GetContext2D())
+	assertPixelRGBA(t, canvasRight.Img, 50, 200, barCol, "right direction filled")
+	assertPixelRGBA(t, canvasRight.Img, 10, 200, bgCol, "right direction unfilled")
 }
