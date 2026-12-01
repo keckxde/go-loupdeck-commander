@@ -144,6 +144,7 @@ The repository includes a ready-to-run Smart Home configuration in [`config/conf
 Rotary knobs (`knobTL`, `knobCL`, `knobBL`, `knobTR`, `knobCR`, `knobBR`) support both **rotation** and **click** interactions:
 
 - **Immediate transmission on `rotate` and click**: Turning a knob immediately executes its configured actions (`opcua`, `http`, `cmd`, etc.) with the updated `{value}` on every rotation step, in addition to transmitting on knob click. Profile-level click filters (`parameters.filter: pressed` or `released`) prevent double-firing on clicks without blocking `rotated` events.
+- **Stale OPC UA echo suppression**: While a knob is actively being turned, incoming `nodeid` subscription echoes that lag behind the local target value are suppressed for a short grace window so rapid rotary adjustments remain smooth and never jump backward.
 - **Clamped value range (`0` to `100` by default)**:
   - Rotating **clockwise** increases `{value}` and clamps at `max` (default: `100`).
   - Rotating **counter-clockwise** decreases `{value}` and clamps at `min` (default: `0`).
@@ -236,6 +237,49 @@ touch:
         textBaseline: middle
       states:
         default: {}
+```
+
+### Independent OPC UA Border & Corner LED Indicators (`borderNodeid` & `indicatorNodeid`)
+
+In addition to a button's primary `nodeid` (which selects the active `states.<key>` entry, background color, and press action), touchscreen buttons can subscribe to **two independent OPC UA nodes** for multi-dimensional status feedback without changing the button's state index:
+
+- **Dynamic Border (`borderNodeid` + `borderColors`)**:
+  - `borderNodeid`: OPC UA NodeID (supports `{namespace}` / `{simnbr}` template expansion); automatically subscribed by `OPCUAIf`.
+  - `borderColors`: Map of stringified OPC UA values (e.g. `"2"`, `"4"`, `"true"`, `"false"`, and optional `"default"`) to `#RRGGBB` hex colors. Overrides static `borderColor` when a value or `"default"` matches; drawn with `borderWidth` (default `2`).
+- **Corner Status LED (`indicatorNodeid` + `indicatorColors`)**:
+  - `indicatorNodeid`: Independent OPC UA NodeID; automatically subscribed by `OPCUAIf`.
+  - `indicatorColors`: Map of stringified OPC UA values (supports case-insensitive booleans `"true"`/`"1"`, `"false"`/`"0"`, numeric states, and optional `"default"`) to `#RRGGBB` hex colors.
+  - `indicatorPosition`: Corner placement — `"top-right"` *(default)*, `"top-left"`, `"bottom-right"`, or `"bottom-left"`.
+  - `indicatorRadius`: Circle radius in pixels (default `7`). Rendered with a `2px` `#111111` contrast ring so the LED stays legible on any button background.
+- Both live values and resolved colors (`borderColor`, `borderValue`, `indicatorColor`, `indicatorValue`) are also included in the Web Emulator snapshot and validated by `loupedeck-commander validate`.
+
+Example combining primary power state (`nodeid`), hardware power frame (`borderNodeid`), and independent software alive LED (`indicatorNodeid`):
+
+```yaml
+touch:
+  center:
+    "0":
+      params:
+        text: "A"
+        nodeid: ns={namespace};s=Is1.Pwr.compOut.State
+        borderNodeid: ns={namespace};s=Is1.Pwr.compOut.InternalState
+        borderWidth: 5
+        borderColors:
+          "2": "#22c55e"
+          "1": "#eab308"
+          "3": "#dc2626"
+          "4": "#555555"
+          default: "#222222"
+        indicatorNodeid: ns={namespace};s=Is1.ModeCtrl.out.Alive
+        indicatorPosition: top-right
+        indicatorRadius: 8
+        indicatorColors:
+          "true": "#00ff88"
+          "false": "#dc2626"
+          default: "#444444"
+      states:
+        "0": { color: "#444444", opcua: ns={namespace};s=Is1.Pwr.compIn.PwrOnTrigger, value: true }
+        "2": { color: "#11ff11", opcua: ns={namespace};s=Is1.Pwr.compIn.PwrOffTrigger, value: true }
 ```
 
 ---
