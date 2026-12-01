@@ -501,11 +501,32 @@
       flex-direction: column;
     }
 
-    .field label {
+    .field label,
+    .field .field-label {
       font-size: 0.8rem;
       font-weight: 600;
       margin-bottom: 0.2rem;
       color: var(--text-main);
+    }
+
+    .field input[type="checkbox"] {
+      width: auto;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .field label.checkbox-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin-bottom: 0;
+      padding: 0.42rem 0.6rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background-color: var(--bg-input);
+      font-weight: 500;
+      cursor: pointer;
     }
 
     /* MANDATORY per validate-input-after-interaction: Place format hints above the input so autocomplete popovers don't cover them */
@@ -872,7 +893,7 @@
 
               <div class="field">
                 <label for="btnParamGroup">Toggle Group</label>
-                <span id="btnParamGroup-hint" class="hint">Buttons sharing a group switch each other off</span>
+                <span id="btnParamGroup-hint" class="hint">Shared group syncs knob values to displays &amp; toggles peer buttons</span>
                 <input type="text" id="btnParamGroup" placeholder="{key}" aria-describedby="btnParamGroup-hint">
               </div>
 
@@ -920,6 +941,77 @@
                 >
                 <div id="btnParamNodeId-err" class="error-msg">
                   <span aria-hidden="true">❌</span> Must match OPC UA format: ns=&lt;index&gt;;s=&lt;id&gt;
+                </div>
+              </div>
+            </div>
+
+            <div class="state-card">
+              <div class="state-card-header">
+                <strong>Fill-Level Indicator &amp; Value Range</strong>
+              </div>
+              <div class="form-grid" style="margin-bottom:0;">
+                <div class="field">
+                  <span class="field-label">Enable Fill-Level Bar (params.levelBar)</span>
+                  <span id="btnParamLevelBar-hint" class="hint">Show fill bar between background color and icon (optional)</span>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="btnParamLevelBar" aria-describedby="btnParamLevelBar-hint">
+                    <span>Show fill-level bar</span>
+                  </label>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamLevelColor">Fill Color (params.levelColor)</label>
+                  <span id="btnParamLevelColor-hint" class="hint">6-digit hex color (#RRGGBB)</span>
+                  <div class="color-input-group">
+                    <input type="color" id="btnParamLevelColorPicker" value="#22c55e" aria-label="Pick fill-level color">
+                    <input
+                      type="text"
+                      id="btnParamLevelColor"
+                      pattern="#[0-9a-fA-F]{6}"
+                      placeholder="#22c55e"
+                      aria-describedby="btnParamLevelColor-hint"
+                      aria-errormessage="btnParamLevelColor-err"
+                    >
+                  </div>
+                  <div id="btnParamLevelColor-err" class="error-msg">
+                    <span aria-hidden="true">❌</span> Use #RRGGBB hex format
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamLevelDirection">Fill Direction (params.levelDirection)</label>
+                  <span id="btnParamLevelDirection-hint" class="hint">Direction the fill-level bar grows</span>
+                  <select id="btnParamLevelDirection" aria-describedby="btnParamLevelDirection-hint">
+                    <option value="">(Default: bottom)</option>
+                    <option value="bottom">bottom (Bottom → Top)</option>
+                    <option value="top">top (Top → Bottom)</option>
+                    <option value="left">left (Left → Right)</option>
+                    <option value="right">right (Right → Left)</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="btnParamLevelText">Dynamic Level Text (params.levelText)</label>
+                  <span id="btnParamLevelText-hint" class="hint">Optional dynamic overlay (e.g. {value}%)</span>
+                  <input type="text" id="btnParamLevelText" placeholder="{value}%" aria-describedby="btnParamLevelText-hint">
+                </div>
+
+                <div class="field">
+                  <label for="btnParamValue">Initial Value (params.value)</label>
+                  <span id="btnParamValue-hint" class="hint">Current / initial value (default: 50)</span>
+                  <input type="number" id="btnParamValue" step="any" placeholder="50" aria-describedby="btnParamValue-hint">
+                </div>
+
+                <div class="field">
+                  <label for="btnParamMin">Min Value (params.min)</label>
+                  <span id="btnParamMin-hint" class="hint">Lower limit / CCW bound (default: 0)</span>
+                  <input type="number" id="btnParamMin" step="any" placeholder="0" aria-describedby="btnParamMin-hint">
+                </div>
+
+                <div class="field">
+                  <label for="btnParamMax">Max Value (params.max)</label>
+                  <span id="btnParamMax-hint" class="hint">Upper limit / CW bound (default: 100)</span>
+                  <input type="number" id="btnParamMax" step="any" placeholder="100" aria-describedby="btnParamMax-hint">
                 </div>
               </div>
             </div>
@@ -1467,6 +1559,14 @@
       const minPressedModeSelect = document.getElementById('btnParamMinPressedMode');
       const textInput = document.getElementById('btnParamText');
       const nodeIdInput = document.getElementById('btnParamNodeId');
+      const levelBarInput = document.getElementById('btnParamLevelBar');
+      const levelColorPicker = document.getElementById('btnParamLevelColorPicker');
+      const levelColorInput = document.getElementById('btnParamLevelColor');
+      const levelDirectionSelect = document.getElementById('btnParamLevelDirection');
+      const levelTextInput = document.getElementById('btnParamLevelText');
+      const valueInput = document.getElementById('btnParamValue');
+      const minInput = document.getElementById('btnParamMin');
+      const maxInput = document.getElementById('btnParamMax');
 
       defaultInput.value = params.default ?? elemObj.default ?? '';
       typeSelect.value = params.type ?? elemObj.type ?? 'TOGGLE';
@@ -1475,19 +1575,33 @@
       minPressedModeSelect.value = params.minPressedMode ?? 'immediate';
       textInput.value = params.text ?? elemObj.text ?? '';
       nodeIdInput.value = params.nodeid ?? elemObj.nodeid ?? '';
+      levelBarInput.checked = (params.levelBar === true || params.levelBar === 'true' || params.levelBar === 1 || params.levelBar === 'on');
+      levelColorInput.value = params.levelColor ?? '';
+      levelColorPicker.value = /^#[0-9a-fA-F]{6}$/.test(params.levelColor || '') ? params.levelColor : '#22c55e';
+      levelDirectionSelect.value = params.levelDirection ?? '';
+      levelTextInput.value = params.levelText ?? '';
+      valueInput.value = params.value ?? '';
+      minInput.value = params.min ?? '';
+      maxInput.value = params.max ?? '';
 
       const bindParamChange = (inputEl, paramKey, isNumber = false) => {
-        inputEl.oninput = () => {
+        const handler = () => {
           if (!elemObj.params) elemObj.params = {};
           const raw = inputEl.value;
           if (raw === '') {
             delete elemObj.params[paramKey];
           } else {
-            elemObj.params[paramKey] = isNumber ? Number(raw) : raw;
+            const val = isNumber ? Number(raw) : raw;
+            if (isNumber && Number.isNaN(val)) return;
+            elemObj.params[paramKey] = val;
           }
           // Clean legacy root duplicate if present
           if (paramKey in elemObj) delete elemObj[paramKey];
         };
+        inputEl.oninput = handler;
+        if (inputEl.tagName === 'SELECT') {
+          inputEl.onchange = handler;
+        }
       };
 
       bindParamChange(defaultInput, 'default');
@@ -1497,6 +1611,38 @@
       bindParamChange(minPressedModeSelect, 'minPressedMode');
       bindParamChange(textInput, 'text');
       bindParamChange(nodeIdInput, 'nodeid');
+
+      levelBarInput.onchange = () => {
+        if (!elemObj.params) elemObj.params = {};
+        if (levelBarInput.checked) {
+          elemObj.params.levelBar = true;
+        } else {
+          delete elemObj.params.levelBar;
+        }
+      };
+      levelColorPicker.oninput = () => {
+        if (!elemObj.params) elemObj.params = {};
+        levelColorInput.value = levelColorPicker.value;
+        elemObj.params.levelColor = levelColorPicker.value;
+      };
+      levelColorInput.oninput = () => {
+        if (!elemObj.params) elemObj.params = {};
+        const raw = levelColorInput.value.trim();
+        if (raw === '') {
+          delete elemObj.params.levelColor;
+        } else {
+          elemObj.params.levelColor = raw;
+          if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+            levelColorPicker.value = raw;
+          }
+        }
+      };
+
+      bindParamChange(levelDirectionSelect, 'levelDirection');
+      bindParamChange(levelTextInput, 'levelText');
+      bindParamChange(valueInput, 'value', true);
+      bindParamChange(minInput, 'min', true);
+      bindParamChange(maxInput, 'max', true);
 
       // Render states cards
       const container = document.getElementById('statesContainer');

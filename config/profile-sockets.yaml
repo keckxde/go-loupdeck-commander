@@ -31,9 +31,9 @@ touch:
         levelText: "{value}%"
         min: 0
         max: 100
-        value: 50
+        value: 75
         group: ventilationSpeed
-        nodeid: ns={namespace};s=Home.Sockets.Ventilation.SpeedOut
+        nodeid: ns={namespace};s=Home.Sockets.EVWallbox.CurrentLimitOut
   right:
     "0":
       states:
