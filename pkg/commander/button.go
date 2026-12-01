@@ -777,7 +777,11 @@ func (b *Button) runCommandAtIndex(idx int, eventType string) {
 	}
 	filterStr := config.ToString(params["filter"])
 	if filterStr != "" && filterStr != eventType {
-		return
+		// Allow rotary events to transmit data even when a click filter ("pressed"/"released")
+		// is configured (typically inherited from profile parameters).
+		if !(eventType == "rotated" && (filterStr == "pressed" || filterStr == "released")) {
+			return
+		}
 	}
 
 	if ifaces != nil {

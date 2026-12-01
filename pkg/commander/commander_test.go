@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,14 +35,14 @@ func resolveTestRepoRoot(t *testing.T) string {
 	return abs
 }
 
-// TestUtilsAndColorHelpers verifies value wrap-around arithmetic, color
+// TestUtilsAndColorHelpers verifies value clamping arithmetic, color
 // inversion/darkening, and template formatting helpers in pkg/config.
 func TestUtilsAndColorHelpers(t *testing.T) {
-	if got := config.CalcDelta(95, 10, 0, 100); got != 0 {
-		t.Fatalf("expected CalcDelta overflow to wrap to 0, got %v", got)
+	if got := config.CalcDelta(95, 10, 0, 100); got != 100 {
+		t.Fatalf("expected CalcDelta overflow to clamp to 100, got %v", got)
 	}
-	if got := config.CalcDelta(5, -10, 0, 100); got != 100 {
-		t.Fatalf("expected CalcDelta underflow to wrap to 100, got %v", got)
+	if got := config.CalcDelta(5, -10, 0, 100); got != 0 {
+		t.Fatalf("expected CalcDelta underflow to clamp to 0, got %v", got)
 	}
 	if got := config.InvertColor("#00ff00"); got != "#ff00ff" {
 		t.Fatalf("expected InvertColor(#00ff00) == #ff00ff, got %s", got)
@@ -579,4 +580,144 @@ func TestHybridModePhysicalAndEmulatedSync(t *testing.T) {
 	if gotType := srv.Handler.HybridDevice.GetType(); gotType != "Loupedeck Live (Hybrid - Waiting for Hardware)" {
 		t.Fatalf("unexpected GetType() without hardware: %q", gotType)
 	}
+}
+
+// TestKnobRotateTransmitsDataAndClampsRange verifies that rotary knob events
+// emit shell and OPC UA activities even when profile-level click filters
+// ("pressed" or "released") are configured, and that values clamp to [min, max].
+func TestKnobRotateTransmitsDataAndClampsRange(t *testing.T) {
+	repoRoot := resolveTestRepoRoot(t)
+	cfgPath := filepath.Join(repoRoot, "config/config.yaml")
+
+	var actMu sync.Mutex
+	var activities []interfaces.ActivityEntry
+	emitter := func(entry interfaces.ActivityEntry) {
+		actMu.Lock()
+		activities = append(activities, entry)
+		actMu.Unlock()
+	}
+
+	takeActivities := func() []interfaces.ActivityEntry {
+		actMu.Lock()
+		defer actMu.Unlock()
+		out := make([]interfaces.ActivityEntry, len(activities))
+		copy(out, activities)
+		activities = nil
+		return out
+	}
+
+	assertRotatedActivities := func(entries []interfaces.ActivityEntry, expectedVal string) {
+		t.Helper()
+		var hasShell, hasOPCUA bool
+		for _, e := range entries {
+			if e.Event != "rotated" {
+				continue
+			}
+			if !strings.Contains(e.Formatted, expectedVal) {
+				continue
+			}
+			switch e.Interface {
+			case "shell":
+				hasShell = true
+			case "opcua":
+				hasOPCUA = true
+			}
+		}
+		if !hasShell || !hasOPCUA {
+			t.Fatalf("expected both shell and opcua rotated activities containing %q, got %+v", expectedVal, entries)
+		}
+	}
+
+	getKnobValue := func(h *commander.BaseLoupeDeckHandler, id string) float64 {
+		t.Helper()
+		snap := h.GetSnapshot()
+		fields := snap["fields"].(map[string]any)
+		knobs := fields["knobs"].(map[string]any)
+		knob := knobs[id].(map[string]any)
+		val, ok := config.ToFloat(knob["value"])
+		if !ok {
+			t.Fatalf("expected numeric value for %s, got %v", id, knob["value"])
+		}
+		return val
+	}
+
+	emu := device.NewEmulatedLoupedeckDevice(device.EmulatedDeviceOptions{Model: "live"})
+	handler, err := commander.NewBaseLoupeDeckHandler(cfgPath, commander.HandlerOptions{
+		Device:          emu,
+		Emulate:         true,
+		DryRun:          true,
+		ExitOnStop:      false,
+		BaseDir:         repoRoot,
+		ActivityEmitter: emitter,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handler.Stop()
+
+	if err := handler.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	if handler.CurrentProfile != 0 {
+		t.Fatalf("expected initial profile 0, got %d", handler.CurrentProfile)
+	}
+
+	// Profile 0 (lights, parameters.filter: pressed): rotate +1 -> 51
+	takeActivities()
+	emu.TriggerRotate("knobTL", 1)
+	if val := getKnobValue(handler, "knobTL"); val != 51 {
+		t.Fatalf("expected knobTL value == 51 after +1 rotation, got %v", val)
+	}
+	assertRotatedActivities(takeActivities(), "51")
+
+	// Rotate clockwise beyond 100 -> clamped to 100 (no wrap to 0)
+	emu.TriggerRotate("knobTL", 60)
+	takeActivities()
+	emu.TriggerRotate("knobTL", 1)
+	if val := getKnobValue(handler, "knobTL"); val != 100 {
+		t.Fatalf("expected knobTL value clamped to 100, got %v", val)
+	}
+	assertRotatedActivities(takeActivities(), "100")
+
+	// Rotate counter-clockwise below 0 -> clamped to 0 (no wrap to 100)
+	emu.TriggerRotate("knobTL", -150)
+	takeActivities()
+	emu.TriggerRotate("knobTL", -1)
+	if val := getKnobValue(handler, "knobTL"); val != 0 {
+		t.Fatalf("expected knobTL value clamped to 0, got %v", val)
+	}
+	assertRotatedActivities(takeActivities(), "0")
+
+	// Verify clicking knobTL still emits Event == "pressed" activity
+	takeActivities()
+	emu.TriggerButtonDown("knobTL")
+	emu.TriggerButtonUp("knobTL")
+	clickEntries := takeActivities()
+	hasPressed := false
+	for _, e := range clickEntries {
+		if e.Event == "pressed" {
+			hasPressed = true
+			break
+		}
+	}
+	if !hasPressed {
+		t.Fatalf("expected clicking knobTL to emit Event == \"pressed\" activity, got %+v", clickEntries)
+	}
+
+	// Switch to profile 1 (sockets, parameters.filter: released)
+	emu.TriggerButtonDown(2)
+	emu.TriggerButtonUp(2)
+	handler.UpdateScreens(false)
+	if handler.CurrentProfile != 1 {
+		t.Fatalf("expected CurrentProfile == 1 after pressing button 2, got %d", handler.CurrentProfile)
+	}
+
+	// Rotate knobTL +1 -> 51 despite profile filter: released
+	takeActivities()
+	emu.TriggerRotate("knobTL", 1)
+	if val := getKnobValue(handler, "knobTL"); val != 51 {
+		t.Fatalf("expected knobTL value == 51 on profile 1, got %v", val)
+	}
+	assertRotatedActivities(takeActivities(), "51")
 }

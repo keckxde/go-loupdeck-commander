@@ -184,14 +184,14 @@ func ToIntDefault(v any, def int) int {
 	return def
 }
 
-// CalcDelta adds delta to data within the inclusive range [minVal, maxVal],
-// wrapping values above maxVal to minVal and values below minVal to maxVal.
+// CalcDelta adds delta to data and clamps the result to the inclusive range
+// [minVal, maxVal].
 func CalcDelta(data, delta, minVal, maxVal float64) float64 {
 	res := data + delta
 	if res > maxVal {
-		res = minVal
-	} else if res < minVal {
 		res = maxVal
+	} else if res < minVal {
+		res = minVal
 	}
 	return res
 }
